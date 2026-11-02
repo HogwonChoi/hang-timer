@@ -34,44 +34,73 @@ const exSub = it => `${GRIPS[it.grip].ko} · ${FINGERS[it.fingers].who}`;
 const BOARDS = { bm1000: 'BM 1000', bm2000: 'BM 2000', crimp: '크림프' };
 
 // 기본 루틴. one: 한손 세트(왼손 → 손 바꾸기 → 오른손)
-const ex = (fingers, grip, reps = 1, one = false) => ({ fingers, grip, reps, one });
+// t (선택) = { hang, sw, rest, n, off }: 매달리기·손 바꿈·세트 뒤 휴식(초), 한 세트 안 반복 횟수와 그 사이 짧은 휴식
+const ex = (fingers, grip, reps = 1, one = false, t) => ({ fingers, grip, reps, one, ...(t ? { t } : {}) });
+const tm = (hang, rest, n = 1, off = 0, sw = 10) => ({ hang, sw, rest, n, off });
 const BUILTIN = [
   {
-    id: 'r1', title: '웜업', builtin: true,
+    id: 'r1', title: '웜업', builtin: true, tag: '워밍업',
+    desc: '1분에 한 번씩 가볍게 매달리며 손가락을 데워요. 매달리기 시간은 아래에서 정해요.',
     items: [ex('imrp', 'half'), ex('imr', 'open'), ex('imrp', 'full'), ex('imr', 'full'),
       ex('imrp', 'half', 1, true), ex('imr', 'open', 1, true)],
   },
   {
-    id: 'r2', title: '마무리', builtin: true,
+    id: 'r2', title: '마무리', builtin: true, tag: '마무리 볼륨',
+    desc: '운동 끝에 웜업 구성을 2번씩 반복해 손가락 볼륨을 채워요.',
     items: [ex('imrp', 'half', 2), ex('imr', 'open', 2), ex('imrp', 'full', 2), ex('imr', 'full', 2),
       ex('imrp', 'half', 1, true), ex('imr', 'open', 1, true)],
+  },
+  {
+    id: 'p-rep', title: 'Repeaters', builtin: true, tag: '근지구력',
+    desc: '7초 매달리고 3초 쉬기를 6번 = 1세트, 세트 사이 3분. 마지막 몇 번에 펌핑이 올 정도의 홀드·중량으로. 루트·긴 볼더의 버티는 힘.',
+    items: [ex('imrp', 'half', 3, false, tm(7, 180, 6, 3)), ex('imr', 'open', 3, false, tm(7, 180, 6, 3))],
+  },
+  {
+    id: 'p-max', title: 'Max Hangs', builtin: true, tag: '최대 근력',
+    desc: '10초 매달리기 × 5세트, 세트 사이 3분 완전 휴식. 10초를 겨우 버틸 무게(보통 중량 추가)로. 작은 홀드를 잡는 최대 힘. 주 1~2회.',
+    items: [ex('imrp', 'half', 5, false, tm(10, 180))],
+  },
+  {
+    id: 'p-abra', title: 'Abrahangs', builtin: true, tag: '힘줄 · 매일',
+    desc: '발을 땅에 두고 가볍게(최대의 40~60%) 10초 당기고 20초 쉬기. 6개 그립 × 6번. 힘줄을 튼튼하게, 회복일·매일 해도 되는 저강도.',
+    items: [['imrp', 'open'], ['imrp', 'half'], ['imr', 'open'], ['imr', 'half'], ['mr', 'open'], ['mr', 'half']]
+      .map(([f, g]) => ex(f, g, 1, false, tm(10, 20, 6, 20))),
+  },
+  {
+    id: 'p-dens', title: 'Density Hangs', builtin: true, tag: '힘줄 · 지구력',
+    desc: '30초 길게 매달리기, 1분 30초 휴식. 30~40초를 버틸 수 있는 가벼운 강도로 힘줄과 기초 지구력을 키워요.',
+    items: [ex('imrp', 'open', 3, false, tm(30, 90)), ex('imrp', 'half', 3, false, tm(30, 90))],
+  },
+  {
+    id: 'test', title: 'Max Hang Test', builtin: true, test: true, tag: '측정',
+    desc: '20mm 엣지, 하프크림프 10초 × 3번(3분 휴식). 10초를 버틴 최대 추가 중량을 기록해요. 4~6주마다 해서 기록의 테스트 그래프로 변화를 봐요.',
+    items: [ex('imrp', 'half', 3, false, tm(10, 180))],
   },
 ];
 
 const SET_LEN = 60;
-const PHASE_LABEL = { prep: 'GET READY', hang: 'HANG', rest: 'REST', switch: 'SWITCH HANDS', pull: 'PULL-UP', hold: 'HOLD' };
+const PHASE_LABEL = { prep: 'GET READY', hang: 'HANG', rest: 'REST', off: 'REST', switch: 'SWITCH HANDS' };
 const SIDE_LABEL = { both: '양손', L: '왼손', R: '오른손' };
 
 /* ================= 저장 ================= */
 const SETTINGS_KEY = 'hang-settings';
 const LOG_KEY = 'hang-log';
 const ROUTINES_KEY = 'hang-routines';
-const CX_KEY = 'hang-circuit-ex';
 const settings = Object.assign(
   {
-    tab: 'fb', routine: 'r1', hang: 20, sw: 10, prep: 10, sound: 'beep', cd: 5, listOpen: false,
-    board: 'bm2000', hold: null, weight: 0,
-    cSel: [], cSets: 3, cRest: 6,                       // 서킷: 고른 운동, 세트 수, 세트 사이 휴식(분)
-    ilvHold: 10, ilvPull: 2, ilvSets: 3, ilvRestMin: 2, // ILV: 자세 유지(초), 턱걸이(초), 세트 수, 휴식(분)
+    routine: 'r1', hang: 20, sw: 10, prep: 10, sound: 'beep', cd: 5, listOpen: false,
+    board: 'bm2000', hold: null, gw: {}, goal: 3, bgAudio: true,
   },
   JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'),
 );
-delete settings.voice; // 이전 버전 설정값 정리
-delete settings.mm;
-if (settings.ilvRest) { settings.ilvRestMin = Math.max(1, Math.round(settings.ilvRest / 60)); delete settings.ilvRest; }
+// 이전 버전 설정값 정리 (서킷·ILV 제거, 단일 중량 → 그립별 중량)
+for (const k of ['voice', 'mm', 'tab', 'cSel', 'cSets', 'cRest', 'ilvHold', 'ilvPull', 'ilvSets', 'ilvRest', 'ilvRestMin', 'weight']) delete settings[k];
 if (typeof settings.routine === 'number') settings.routine = `r${settings.routine}`;
+localStorage.removeItem('hang-circuit-ex');
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 const readLog = () => JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
+// 서킷 기록은 기능과 함께 정리
+if (readLog().some(l => l.type === 'circuit')) localStorage.setItem(LOG_KEY, JSON.stringify(readLog().filter(l => l.type !== 'circuit')));
 const writeLog = log => localStorage.setItem(LOG_KEY, JSON.stringify(log));
 
 let customs = JSON.parse(localStorage.getItem(ROUTINES_KEY) || '[]');
@@ -79,15 +108,12 @@ const saveCustoms = () => localStorage.setItem(ROUTINES_KEY, JSON.stringify(cust
 const allRoutines = () => [...BUILTIN, ...customs];
 const getRoutine = id => allRoutines().find(r => r.id === id) || BUILTIN[0];
 
-const CX_DEFAULT = ['턱걸이', '링 코어', '푸시업 맨땅', '푸시업 인클라인', '푸시업 디클라인',
-  '밴드 사레레 천천히', '밴드 사레레 빠르게', '언더 크림프 친업', '코어 발 멀리 찍기', '머슬업'];
-let cxList = JSON.parse(localStorage.getItem(CX_KEY) || 'null') || CX_DEFAULT;
-const saveCx = () => localStorage.setItem(CX_KEY, JSON.stringify(cxList));
-
 /* ================= 시퀀스 생성 ================= */
 // 동작 시간: item.t = { hang, sw, rest } 가 있으면 직접 설정, 없으면 기본(1세트 = 1분, 메인 화면 매달리기 시간)
-const itemTimes = (it, { hang, sw }) => it.t || { hang, sw, rest: SET_LEN - hang };
-const timesLabel = (t, one) => `${t.hang}s${one ? ` · 바꿈 ${t.sw}s` : ''} · 휴식 ${t.rest}s`;
+const itemTimes = (it, { hang, sw }) => ({ n: 1, off: 0, ...(it.t || { hang, sw, rest: SET_LEN - hang }) });
+const timesLabel = (t, one) => (t.n > 1 ? `${t.hang}s/${t.off}s ×${t.n}` : `${t.hang}s`)
+  + `${one ? ` · 바꿈 ${t.sw}s` : ''} · 휴식 ${fmtRest(t.rest)}`;
+const fmtRest = s => (s >= 60 && s % 60 === 0 ? `${s / 60}분` : s >= 60 ? fmt(s) : `${s}s`);
 
 // countsSet: 이 단계가 끝나면 세트 1개 완료로 센다
 function buildSteps(items, cfg) {
@@ -100,35 +126,25 @@ function buildSteps(items, cfg) {
   sets.forEach((s, i) => {
     const base = { fingers: s.fingers, grip: s.grip, rep: s.rep, reps: s.reps, set: i + 1 };
     const t = itemTimes(s, cfg);
+    // 한 손(또는 양손)으로 n번: 매달리기 → 짧은 휴식 → 매달리기 …
+    const hangs = (side, last) => {
+      for (let k = 1; k <= t.n; k++) {
+        steps.push({ ...base, type: 'hang', dur: t.hang, side, hk: k, hn: t.n, countsSet: last && k === t.n });
+        if (k < t.n && t.off > 0) steps.push({ ...base, type: 'off', dur: t.off, side, hk: k + 1, hn: t.n });
+      }
+    };
     if (s.one) {
-      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'L' });
+      hangs('L', false);
       if (t.sw > 0) steps.push({ ...base, type: 'switch', dur: t.sw, side: 'L' });
-      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'R', countsSet: true });
+      hangs('R', true);
     } else {
-      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'both', countsSet: true });
+      hangs('both', true);
     }
     if (i < sets.length - 1 && t.rest > 0) steps.push({ ...base, type: 'rest', dur: t.rest });
   });
   return { steps, totalSets: sets.length };
 }
 const totalSec = steps => steps.reduce((a, s) => a + s.dur, 0);
-
-// ILV 1세트: 자세를 바꾸기 전마다 턱걸이 1개 → I L V V L I
-const ILV_ORDER = ['I', 'L', 'V', 'V', 'L', 'I'];
-const POSE_NAME = { I: 'I 자세', L: 'L 자세', V: 'V 자세' };
-const POSE_SAY = { I: 'I hang', L: 'L sit', V: 'V sit' };
-function buildIlvSteps({ ilvHold, ilvPull, ilvSets, ilvRestMin, prep }) {
-  const ilvRest = ilvRestMin * 60;
-  const steps = [{ type: 'prep', dur: prep, set: 1, pose: 'I', idx: 0 }];
-  for (let s = 1; s <= ilvSets; s++) {
-    ILV_ORDER.forEach((pose, idx) => {
-      steps.push({ type: 'pull', dur: ilvPull, set: s, pose, idx });
-      steps.push({ type: 'hold', dur: ilvHold, set: s, pose, idx, countsSet: idx === ILV_ORDER.length - 1 });
-    });
-    if (s < ilvSets) steps.push({ type: 'rest', dur: ilvRest, set: s + 1, pose: 'I', idx: 0 });
-  }
-  return { steps, totalSets: ilvSets };
-}
 
 /* ================= 소리 ================= */
 let ctx = null;
@@ -144,12 +160,15 @@ function unlockAudio() {
   }
 }
 
-function tone(freq, start, dur, vol = 0.5, type = 'sine') {
-  if (!ctx) return;
-  const t = ctx.currentTime + start;
-  const osc = ctx.createOscillator();
-  const filter = ctx.createBiquadFilter(); // 사각파의 거친 고음만 살짝 깎아 전자 타이머 느낌
-  const gain = ctx.createGain();
+// c: 소리를 낼 오디오 컨텍스트. 기본은 실시간(ctx), 화면 꺼짐용 녹음 때는 OfflineAudioContext
+// liveMuted: 녹음된 운동 오디오가 재생 중이면 실시간 비프는 끈다(두 번 울리지 않게)
+let liveMuted = false;
+function tone(freq, start, dur, vol = 0.5, type = 'sine', c = ctx) {
+  if (!c || (c === ctx && liveMuted)) return;
+  const t = (c === ctx ? c.currentTime : 0) + start;
+  const osc = c.createOscillator();
+  const filter = c.createBiquadFilter(); // 사각파의 거친 고음만 살짝 깎아 전자 타이머 느낌
+  const gain = c.createGain();
   osc.type = type;
   osc.frequency.value = freq;
   filter.type = 'lowpass';
@@ -158,17 +177,26 @@ function tone(freq, start, dur, vol = 0.5, type = 'sine') {
   gain.gain.exponentialRampToValueAtTime(vol, t + 0.008);
   gain.gain.setValueAtTime(vol, t + dur - 0.03);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(filter).connect(gain).connect(ctx.destination);
+  osc.connect(filter).connect(gain).connect(c.destination);
   osc.start(t);
   osc.stop(t + dur + 0.02);
 }
 
 // IFSC 공식 타이머 규격 주파수: 낮은음 880Hz, 높은음 1760Hz
+// SFX.x(시작 시각, 컨텍스트): 실시간과 녹음(화면 꺼짐용)에서 같은 소리를 쓴다
+const SFX = {
+  beep: (t, c) => tone(880, t, 0.2, 0.3, 'square', c),                       // 카운트다운 "뚜"
+  stop: (t, c) => tone(880, t, 1.1, 0.3, 'square', c),                       // 매달리기 종료 "뚜우~~"
+  go: (t, c) => tone(1760, t, 0.8, 0.22, 'square', c),                       // 매달리기 시작 "띠이~"
+  ten: (t, c) => { tone(1175, t, 0.12, 0.25, 'square', c); tone(1175, t + 0.2, 0.12, 0.25, 'square', c); }, // 휴식 10초 전 "삐삐"
+  warm: (t, c) => tone(880, t + 0.05, 0.12, 0.1, 'square', c),               // 시작 직후 오디오 예열
+  done: (t, c) => [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.13, 0.32, 0.45, 'triangle', c)),
+};
 const sound = {
-  beep: () => tone(880, 0, 0.2, 0.3, 'square'),                               // 카운트다운 "뚜"
-  stop: () => { tone(880, 0, 1.1, 0.3, 'square'); vibrate(700); },            // 매달리기 종료 "뚜우~~"
-  go: () => { tone(1760, 0, 0.8, 0.22, 'square'); vibrate(250); },            // 매달리기 시작 "띠이~"
-  done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.13, 0.32, 0.45, 'triangle')),
+  beep: () => SFX.beep(0),
+  stop: () => { SFX.stop(0); vibrate(700); },
+  go: () => { SFX.go(0); vibrate(250); },
+  done: () => SFX.done(0),
 };
 
 let voice = null;
@@ -221,7 +249,7 @@ function releaseScreen() { if (wakeLock) wakeLock.release(); wakeLock = null; }
 
 /* ================= DOM ================= */
 const $ = id => document.getElementById(id);
-const screens = ['setup', 'settings', 'editor', 'cx-editor', 'run', 'circuit', 'done', 'history'];
+const screens = ['setup', 'settings', 'editor', 'run', 'done', 'history'];
 function show(name) {
   screens.forEach(s => { $(s).hidden = s !== name; });
   window.scrollTo(0, 0);

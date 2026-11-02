@@ -1,14 +1,21 @@
 'use strict';
-// 핑거보드 루틴 편집 + 루틴·서킷 목록 공유 링크
+// 핑거보드 루틴 편집 + 루틴 공유 링크
 /* ================= 루틴 편집 ================= */
 let draft = null;      // { id, title, items }
 let draftOrig = '';    // 변경 여부 확인용
 const addSel = { fingers: 'imrp', grip: 'half', one: false };
 let lastT = null;      // 이 루틴에서 마지막으로 쓴 직접 설정 시간 → 다음 동작의 기본값
 
-// 시간 조절: 10초 미만은 1초, 그 이상은 5초 단위
-const stepT = (v, d) => Math.min(120, Math.max(0, v + d * (v + (d > 0 ? 0 : -1) < 10 ? 1 : 5)));
-const defaultT = () => lastT ? { ...lastT } : { hang: settings.hang, sw: settings.sw, rest: SET_LEN - settings.hang };
+// 시간 조절: 10초 미만 1초, 60초 미만 5초, 그 이상(세트 휴식 등)은 15초 단위. 반복 횟수는 1회씩
+const stepSec = (v, d) => {
+  const at = d > 0 ? v : v - 1;
+  return Math.min(600, Math.max(0, v + d * (at < 10 ? 1 : at < 60 ? 5 : 15)));
+};
+const T_LIMIT = { n: [1, 20] };
+const stepT = (k, v, d) => (T_LIMIT[k] ? Math.min(T_LIMIT[k][1], Math.max(T_LIMIT[k][0], v + d)) : stepSec(v, d));
+const defaultT = () => lastT ? { ...lastT } : { hang: settings.hang, sw: settings.sw, rest: SET_LEN - settings.hang, n: 1, off: 3 };
+const T_FIELDS = x => [['hang', '매달리기', 's'], ['n', '반복', '회'], ...(x.t.n > 1 ? [['off', '반복 사이', 's']] : []),
+  ...(x.one ? [['sw', '손 바꿈', 's']] : []), ['rest', '세트 휴식', 's']];
 
 function openEditor(src) {
   if (!src) {
@@ -46,9 +53,9 @@ function renderEditor() {
           </div>
           <button class="chip ed-hands ${x.t ? 'chip-accent' : ''}" data-act="mode">${x.t ? '시간 직접' : '기본 1분'}</button>
         </div>
-        ${x.t ? `<div class="t-grid">${[['hang', '매달리기'], ...(x.one ? [['sw', '손 바꿈']] : []), ['rest', '휴식']].map(([k, l]) => `
+        ${x.t ? `<div class="t-grid">${T_FIELDS(x).map(([k, l, u]) => `
           <div class="t-cell"><span>${l}</span><div class="mini-step">
-            <button data-act="t-" data-k="${k}" aria-label="${l} 줄이기">−</button><span>${x.t[k]}s</span><button data-act="t+" data-k="${k}" aria-label="${l} 늘리기">+</button>
+            <button data-act="t-" data-k="${k}" aria-label="${l} 줄이기">−</button><span>${x.t[k] ?? (k === 'n' ? 1 : 0)}${u}</span><button data-act="t+" data-k="${k}" aria-label="${l} 늘리기">+</button>
           </div></div>`).join('')}</div>` : ''}
       </div>
       <div class="ed-move">
@@ -87,7 +94,8 @@ $('ed-list').addEventListener('click', e => {
       else { x.t = defaultT(); lastT = { ...x.t }; }
       break;
     case 't-': case 't+':
-      x.t[b.dataset.k] = stepT(x.t[b.dataset.k], b.dataset.act === 't+' ? 1 : -1);
+      x.t = { n: 1, off: 3, ...x.t };
+      x.t[b.dataset.k] = stepT(b.dataset.k, x.t[b.dataset.k], b.dataset.act === 't+' ? 1 : -1);
       lastT = { ...x.t };
       break;
   }
@@ -139,7 +147,7 @@ const toB64url = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).
 const fromB64url = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 
 function shareLink(r) {
-  const code = toB64url(JSON.stringify({ t: r.title, i: r.items.map(x => [x.fingers, x.grip, x.reps, x.one ? 1 : 0, ...(x.t ? [[x.t.hang, x.t.sw, x.t.rest]] : [])]) }));
+  const code = toB64url(JSON.stringify({ t: r.title, i: r.items.map(x => [x.fingers, x.grip, x.reps, x.one ? 1 : 0, ...(x.t ? [[x.t.hang, x.t.sw, x.t.rest, x.t.n || 1, x.t.off || 0]] : [])]) }));
   return `${location.origin}${location.pathname}#r=${code}`;
 }
 
@@ -150,13 +158,13 @@ function parseShared(text) {
   try { data = JSON.parse(fromB64url(code)); } catch { return null; }
   if (!data || typeof data.t !== 'string' || !Array.isArray(data.i) || !data.i.length || data.i.length > 50) return null;
   const items = [];
-  const okSec = v => Number.isInteger(v) && v >= 0 && v <= 120;
+  const okSec = v => Number.isInteger(v) && v >= 0 && v <= 600;
   for (const [f, g, reps, one, t] of data.i) {
     if (!FINGERS[f] || !GRIPS[g] || !Number.isInteger(reps) || reps < 1 || reps > 10) return null;
     const it = ex(f, g, reps, !!one);
     if (t) {
-      if (!Array.isArray(t) || t.length !== 3 || !t.every(okSec) || t[0] < 1) return null;
-      it.t = { hang: t[0], sw: t[1], rest: t[2] };
+      if (!Array.isArray(t) || ![3, 5].includes(t.length) || !t.every(okSec) || t[0] < 1) return null;
+      it.t = { hang: t[0], sw: t[1], rest: t[2], n: Math.min(20, Math.max(1, t[3] || 1)), off: t[4] || 0 };
     }
     items.push(it);
   }
@@ -181,36 +189,6 @@ $('btn-share').addEventListener('click', () => {
   sendLink(shareLink(r), `Hangry · ${r.title}`, `'${r.title}' 루틴 (${r.items.length}개 동작)`);
 });
 
-/* ---------- 서킷 운동 목록 공유 (링크 #c=코드) ---------- */
-function parseCxShared(text) {
-  const code = (text.match(/c=([\w-]+)/) || [null, text.trim()])[1];
-  let list;
-  try { list = JSON.parse(fromB64url(code)); } catch { return null; }
-  if (!Array.isArray(list) || !list.length || list.length > 60) return null;
-  if (!list.every(n => typeof n === 'string' && n.trim() && n.length <= 24)) return null;
-  return list.map(n => n.trim());
-}
-// 내 목록에 없는 운동만 뒤에 추가 (기존 목록은 그대로)
-function mergeCx(list) {
-  const added = list.filter(n => !cxList.includes(n));
-  cxList.push(...added);
-  saveCx();
-  return added.length;
-}
-$('btn-cx-share').addEventListener('click', () => {
-  const url = `${location.origin}${location.pathname}#c=${toB64url(JSON.stringify(cxList))}`;
-  sendLink(url, 'Hangry · 서킷 운동 목록', `서킷 운동 목록 (${cxList.length}개)`);
-});
-$('btn-cx-import').addEventListener('click', () => {
-  const text = prompt('공유받은 목록 링크를 붙여넣어 주세요');
-  if (!text) return;
-  const list = parseCxShared(text);
-  if (!list) { alert('올바른 목록 링크가 아니에요'); return; }
-  const n = mergeCx(list);
-  alert(n ? `${n}개 운동을 추가했어요` : '이미 모두 있는 운동이에요');
-  renderCxEditor();
-});
-
 // 편집 화면에서 붙여넣기 → 편집 중인 루틴에 채워 넣고 저장은 사용자가
 $('btn-import').addEventListener('click', () => {
   const text = prompt('공유받은 링크를 붙여넣어 주세요');
@@ -223,19 +201,8 @@ $('btn-import').addEventListener('click', () => {
   renderEditor();
 });
 
-// 공유 링크로 앱을 열었을 때 (#r= 루틴, #c= 서킷 목록)
+// 공유 링크로 앱을 열었을 때 (#r= 루틴)
 function importFromHash() {
-  if (location.hash.startsWith('#c=')) {
-    const list = parseCxShared(location.hash);
-    history.replaceState(null, '', location.pathname);
-    if (!list) { alert('목록 링크가 올바르지 않아요'); return; }
-    if (!confirm(`서킷 운동 ${list.length}개를 내 목록에 추가할까요? (이미 있는 건 건너뛰어요)`)) return;
-    const n = mergeCx(list);
-    settings.tab = 'circuit';
-    saveSettings(); renderSetup();
-    alert(n ? `${n}개 운동을 추가했어요` : '이미 모두 있는 운동이에요');
-    return;
-  }
   if (!location.hash.startsWith('#r=')) return;
   const data = parseShared(location.hash);
   history.replaceState(null, '', location.pathname);

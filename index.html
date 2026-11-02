@@ -20,7 +20,7 @@
   <main id="setup" class="screen">
     <header class="topbar">
       <div>
-        <p class="eyebrow" id="eyebrow">Fingerboard</p>
+        <p class="eyebrow">Fingerboard</p>
         <h1>Hangry</h1>
       </div>
       <div class="top-actions">
@@ -33,16 +33,9 @@
       </div>
     </header>
 
-    <div class="segmented seg3 tabs" id="tabs">
-      <button class="seg" data-tab="fb">Fingerboard</button>
-      <button class="seg" data-tab="circuit">Circuit</button>
-      <button class="seg" data-tab="ilv">ILV</button>
-    </div>
-
-    <!-- 탭: 핑거보드 -->
-    <div class="panel" id="panel-fb">
     <section class="card">
       <div class="routine-chips" id="routine-chips"></div>
+      <p class="rt-desc" id="rt-desc" hidden></p>
       <div class="list-row">
         <button class="list-toggle" id="btn-list" aria-expanded="false">
           <span id="list-summary">6개 동작 · 6세트</span>
@@ -54,8 +47,8 @@
       <ol id="routine-list" class="ex-list" hidden></ol>
     </section>
 
-    <section class="card hang-card">
-      <div class="label" id="hang-label">매달리기 · 1세트 = 1분</div>
+    <section class="card hang-card" id="hang-card">
+      <div class="label">매달리기 · 1세트 = 1분</div>
       <div class="stepper hang-ctl" data-key="hang" data-step="5" data-min="5" data-max="55">
         <button data-d="-1" aria-label="줄이기">−</button>
         <div class="hang-val">
@@ -68,107 +61,12 @@
         <button data-q="10">10s</button><button data-q="15">15s</button><button data-q="20">20s</button><button data-q="30">30s</button>
       </div>
     </section>
-    </div>
-
-    <!-- 탭: 서킷 -->
-    <div class="panel" id="panel-circuit" hidden>
-      <section class="card">
-        <div class="label-row">
-          <span class="label">오늘 할 운동</span>
-          <button class="link-btn" id="btn-cx-edit">목록 편집</button>
-        </div>
-        <div class="cx-pick" id="cx-pick"></div>
-      </section>
-      <section class="card settings">
-        <div class="row">
-          <div><div class="row-title">세트 수</div><div class="row-sub">한 바퀴 = 1세트</div></div>
-          <div class="stepper" data-key="cSets" data-step="1" data-min="1" data-max="10">
-            <button data-d="-1" aria-label="줄이기">−</button><output>3</output><span class="unit">세트</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-        <div class="row">
-          <div><div class="row-title">세트 사이 휴식</div><div class="row-sub">끝나면 비프음</div></div>
-          <div class="stepper" data-key="cRest" data-step="1" data-min="1" data-max="10">
-            <button data-d="-1" aria-label="줄이기">−</button><output>6</output><span class="unit">분</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- 탭: ILV -->
-    <div class="panel" id="panel-ilv" hidden>
-      <section class="card">
-        <div class="label">1세트 순서 · 자세 바꾸기 전마다 턱걸이 1개</div>
-        <div class="ilv-seq" id="ilv-seq"></div>
-      </section>
-      <section class="card settings">
-        <div class="row">
-          <div><div class="row-title">자세 유지</div><div class="row-sub">I · L · V 각각</div></div>
-          <div class="stepper" data-key="ilvHold" data-step="1" data-min="3" data-max="30">
-            <button data-d="-1" aria-label="줄이기">−</button><output>10</output><span class="unit">s</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-        <div class="row">
-          <div><div class="row-title">턱걸이</div><div class="row-sub">자세 바꾸기 전 1개</div></div>
-          <div class="stepper" data-key="ilvPull" data-step="1" data-min="1" data-max="5">
-            <button data-d="-1" aria-label="줄이기">−</button><output>2</output><span class="unit">s</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-        <div class="row">
-          <div><div class="row-title">세트 수</div></div>
-          <div class="stepper" data-key="ilvSets" data-step="1" data-min="1" data-max="10">
-            <button data-d="-1" aria-label="줄이기">−</button><output>3</output><span class="unit">세트</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-        <div class="row">
-          <div><div class="row-title">세트 사이 휴식</div></div>
-          <div class="stepper" data-key="ilvRestMin" data-step="1" data-min="1" data-max="10">
-            <button data-d="-1" aria-label="줄이기">−</button><output>2</output><span class="unit">분</span><button data-d="1" aria-label="늘리기">+</button>
-          </div>
-        </div>
-      </section>
-    </div>
 
     <div class="start-wrap">
+      <div class="goal" id="goal" hidden></div>
       <div class="total" id="total-line">총 <b id="total">0:00</b> · <span id="total-sets">0</span>세트</div>
       <button id="btn-start" class="btn-primary">시작</button>
     </div>
-  </main>
-
-  <!-- 서킷 운동 목록 편집 -->
-  <main id="cx-editor" class="screen" hidden>
-    <header class="topbar">
-      <button class="icon-btn" id="btn-cx-back" aria-label="뒤로">
-        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <h1 class="h-title">서킷 운동 목록</h1>
-      <button class="text-btn text-strong" id="btn-cx-share">공유</button>
-    </header>
-    <div class="cx-add">
-      <input id="cx-new" class="name-input" placeholder="운동 이름 (예: 턱걸이 ×10)" maxlength="24" autocomplete="off">
-      <button class="btn-add" id="btn-cx-add">추가</button>
-    </div>
-    <button class="link-btn import-btn" id="btn-cx-import">공유받은 목록 붙여넣기</button>
-    <ol class="ed-list" id="cx-list"></ol>
-  </main>
-
-  <!-- 서킷 진행 -->
-  <main id="circuit" class="screen" hidden>
-    <header class="run-top">
-      <button class="icon-btn" id="btn-cx-stop" aria-label="종료">
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-      <div class="run-meta"><span>Circuit</span><b id="cx-count">세트 1 / 3</b></div>
-      <span></span>
-    </header>
-    <div class="phase-pill" id="cx-phase">WORK</div>
-    <ol class="cx-check" id="cx-check"></ol>
-    <div class="cx-rest" id="cx-rest" hidden>
-      <div class="cx-rest-time" id="cx-rest-time">6:00</div>
-      <p id="cx-rest-next">다음 · 세트 2 / 3</p>
-      <button class="btn-ghost" id="btn-cx-skip">휴식 건너뛰기</button>
-    </div>
-    <div class="progress"><div id="cx-progress"></div></div>
   </main>
 
   <!-- 설정 화면 -->
@@ -225,6 +123,27 @@
         </div>
       </div>
       <div class="row">
+        <div><div class="row-title">화면 꺼져도 소리</div><div class="row-sub">운동을 오디오로 만들어 재생 (잠금 화면에서도)</div></div>
+        <div class="segmented seg-sm">
+          <button class="seg" data-bg="1">켜기</button>
+          <button class="seg" data-bg="0">끄기</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><div class="row-title">주간 목표</div><div class="row-sub">0이면 표시 안 함</div></div>
+        <div class="stepper" data-key="goal" data-step="1" data-min="0" data-max="7">
+          <button data-d="-1" aria-label="줄이기">−</button><output>3</output><span class="unit">회</span><button data-d="1" aria-label="늘리기">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><div class="row-title">기록 백업</div><div class="row-sub">폰 바꿀 때·데이터 지울 때 대비</div></div>
+        <div class="btn-pair">
+          <button class="link-btn" id="btn-export">내보내기</button>
+          <button class="link-btn" id="btn-import-file">불러오기</button>
+          <input type="file" id="backup-file" accept="application/json,.json" hidden>
+        </div>
+      </div>
+      <div class="row">
         <div><div class="row-title">사용법</div><div class="row-sub">처음 안내 다시 보기</div></div>
         <button class="link-btn" id="btn-intro-again">보기</button>
       </div>
@@ -277,7 +196,7 @@
     </header>
 
     <div class="phase-pill" id="phase">GET READY</div>
-    <p class="screen-tip" id="screen-tip">화면은 켜둔 채로 · 화면 두 번 탭 = 일시정지</p>
+    <p class="screen-tip" id="screen-tip">화면 두 번 탭 = 일시정지</p>
 
     <div class="timer">
       <svg class="ring" viewBox="0 0 200 200">
@@ -308,8 +227,8 @@
 
     <div class="modal" id="resume-modal" hidden>
       <div class="modal-card">
-        <b>화면이 꺼져서 멈췄어요</b>
-        <p>꺼져 있는 동안은 소리가 나지 않아요.<br>어떻게 할까요?</p>
+        <b>잠시 멈췄어요</b>
+        <p>화면이 꺼진 동안 소리가 멈췄어요.<br>(설정 → 화면 꺼져도 소리를 켜면 계속 진행돼요)</p>
         <button id="btn-resume" class="btn-pause">이어서 하기</button>
         <button id="btn-restart-step" class="btn-ghost">지금 단계 처음부터</button>
       </div>
@@ -327,19 +246,12 @@
       <div class="stats">
         <div><b id="d-time">0:00</b><span>총 시간</span></div>
         <div><b id="d-sets">0</b><span>세트</span></div>
-        <div><b id="d-hang">20s</b><span id="d-hang-l">매달리기</span></div>
+        <div><b id="d-hang">20s</b><span>매달리기</span></div>
       </div>
-      <div class="weight-row" id="weight-row">
-        <div>
-          <div class="row-title">추가 중량</div>
-          <div class="row-sub">보조(도르래·밴드)는 마이너스</div>
-        </div>
-        <div class="weight-ctl">
-          <button id="btn-w-minus" aria-label="줄이기">−</button>
-          <output id="v-weight">맨몸</output>
-          <button id="btn-w-plus" aria-label="늘리기">+</button>
-        </div>
-      </div>
+      <section class="weights-card">
+        <div class="label"><span id="weights-title">그립별 추가 중량</span> · 보조(도르래·밴드)는 마이너스</div>
+        <div id="weights"></div>
+      </section>
       <section class="hold-pick" id="hold-pick">
         <div class="label">오늘 사용한 홀드</div>
         <div class="segmented seg3" id="board-seg"></div>
@@ -360,12 +272,6 @@
       <h1 class="h-title">기록</h1>
       <button class="text-btn" id="btn-clear">전체 삭제</button>
     </header>
-    <div class="segmented seg4 hist-filter" id="hist-filter">
-      <button class="seg" data-hf="all">전체</button>
-      <button class="seg" data-hf="fb">Finger</button>
-      <button class="seg" data-hf="circuit">Circuit</button>
-      <button class="seg" data-hf="ilv">ILV</button>
-    </div>
     <div class="stats stats-card">
       <div><b id="h-week">0</b><span>이번 주</span></div>
       <div><b id="h-month">0</b><span>이번 달</span></div>
@@ -379,7 +285,6 @@
         <span class="log-kind" id="lm-kind"></span>
         <b id="lm-title"></b>
         <p id="lm-meta"></p>
-        <div id="lm-body"></div>
         <input id="lm-memo" class="name-input memo-input" placeholder="메모 추가" maxlength="80" autocomplete="off">
         <button id="lm-save" class="btn-pause">저장</button>
         <button id="lm-del" class="btn-ghost danger-ghost">이 기록 삭제</button>
@@ -398,13 +303,13 @@
       </div>
       <div class="intro-slide" data-slide="1" hidden>
         <div class="intro-num">2</div>
-        <b>운동 중엔 화면을 켜두세요</b>
-        <p>화면이 꺼지면 소리가 멈춰서 자동으로 일시정지돼요.<br>분필 묻은 손으로는 <b>화면 아무 데나 두 번 탭</b>하면 일시정지 / 계속.<br>남은 시간은 <span class="g">초록</span> → <span class="y">노랑</span> → <span class="r">빨강</span>으로 알려줘요.</p>
+        <b>화면을 꺼도 소리는 나요</b>
+        <p>운동을 오디오로 만들어 음악처럼 틀어서, 폰을 잠가도 비프가 나요.<br>분필 묻은 손으로는 <b>화면 아무 데나 두 번 탭</b>하면 일시정지 / 계속.<br>남은 시간은 <span class="g">초록</span> → <span class="y">노랑</span> → <span class="r">빨강</span>으로 알려줘요.</p>
       </div>
       <div class="intro-slide" data-slide="2" hidden>
         <div class="intro-num">3</div>
-        <b>세 가지 운동 + 기록</b>
-        <p><b>Fingerboard</b> 1분 단위 매달리기 루틴 (직접 만들기·공유 가능)<br><b>Circuit</b> 운동 골라서 체크 + 세트 사이 휴식 타이머<br><b>ILV</b> I-L-V-V-L-I 자동 진행<br>운동 기록은 오른쪽 위 기록 버튼에서 그래프로 볼 수 있어요.</p>
+        <b>루틴 고르고 시작</b>
+        <p><b>웜업 · 마무리</b> 1분 단위 매달리기<br><b>Repeaters · Max Hangs · Abrahangs · Density</b> 대표 훈련법 (고르면 설명이 나와요)<br><b>Max Hang Test</b> 최대 중량을 재서 그래프로<br>직접 만들기·공유도 돼요. 기록은 오른쪽 위 버튼에서.</p>
       </div>
       <div class="intro-dots" id="intro-dots"><i></i><i></i><i></i></div>
       <button id="btn-intro-next" class="btn-pause">다음</button>
@@ -412,13 +317,13 @@
     </div>
   </div>
 
+  <button class="update-bar" id="update-bar" hidden>새 버전이 있어요 · <b>업데이트</b></button>
   <div id="light-glow"></div>
   <script src="art.js"></script>
   <script src="js/core.js"></script>
   <script src="js/setup.js"></script>
   <script src="js/editor.js"></script>
   <script src="js/timer.js"></script>
-  <script src="js/circuit.js"></script>
   <script src="js/history.js"></script>
   <script src="js/main.js"></script>
 </body>

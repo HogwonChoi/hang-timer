@@ -46,8 +46,6 @@ body {
 body[data-phase="idle"]   { --accent: var(--hang); }
 body[data-phase="prep"]   { --accent: var(--prep); }
 body[data-phase="hang"]   { --accent: var(--hang); }
-body[data-phase="hold"]   { --accent: var(--hang); }
-body[data-phase="pull"]   { --accent: var(--prep); }
 body[data-phase="rest"]   { --accent: var(--rest); }
 body[data-phase="switch"] { --accent: var(--switch); }
 body[data-phase="done"]   { --accent: var(--rest); }
@@ -245,59 +243,6 @@ svg.art { stroke: none; display: block; width: 100%; height: 100%; }
 .btn-primary:disabled { opacity: .35; box-shadow: none; }
 .btn-light { background: var(--text); color: var(--bg); box-shadow: none; }
 
-/* ---------- 탭 ---------- */
-.tabs { margin-top: 14px; }
-.tabs .seg { font-size: 14px; }
-.seg4 { grid-template-columns: repeat(4, 1fr); }
-.label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.label-row .label { margin: 0; }
-
-/* ---------- 서킷 ---------- */
-.cx-pick { display: flex; flex-wrap: wrap; gap: 8px; }
-.cx-chip {
-  height: 38px; padding: 0 14px; border-radius: 12px;
-  background: var(--surface-2); color: var(--muted); font-size: 14px; font-weight: 600;
-  border: 1px solid transparent;
-}
-.cx-chip.active { background: color-mix(in srgb, var(--hang) 16%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--hang) 55%, transparent); }
-.cx-add { display: flex; gap: 8px; align-items: stretch; margin-top: 16px; }
-.cx-add .name-input { margin: 0; flex: 1; font-size: 16px; }
-.cx-add .btn-add { width: 76px; margin: 0; height: auto; }
-.cx-item { padding: 8px 8px 8px 16px; }
-.cx-item .ed-move { flex-direction: row; }
-.cx-item .ed-del { height: 28px; }
-
-.cx-check { list-style: none; margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
-.cx-row {
-  width: 100%; display: flex; align-items: center; gap: 14px; text-align: left;
-  min-height: 62px; padding: 0 18px; border-radius: 18px;
-  background: var(--surface); border: 1px solid var(--line); font-size: 18px; font-weight: 700;
-  transition: background .15s, opacity .15s;
-}
-.cx-box {
-  width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center;
-  border: 2px solid rgba(255,255,255,.25); color: transparent;
-}
-.cx-box svg { width: 18px; height: 18px; stroke-width: 3; }
-.cx-row.on { opacity: .55; }
-.cx-row.on .cx-box { background: var(--rest); border-color: var(--rest); color: var(--bg); }
-.cx-rest { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-.cx-rest-time { font-size: min(26vw, 120px); font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--light); }
-.cx-rest p { color: var(--muted); font-size: 15px; }
-.cx-rest .btn-ghost { padding: 0 24px; margin-top: 12px; }
-#circuit .progress { margin-top: auto; }
-#cx-progress { height: 100%; width: 0; background: var(--accent); border-radius: 4px; }
-
-/* ---------- ILV ---------- */
-.ilv-seq { display: flex; align-items: center; justify-content: space-between; }
-.ilv-seq i { color: var(--muted); font-style: normal; }
-.pose-badge {
-  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface-2); font-size: 18px; font-weight: 800; color: var(--hang);
-}
-.grip-sub .seq { font-weight: 700; letter-spacing: .04em; }
-.grip-sub .seq.past { opacity: .35; }
-.grip-sub .seq.cur { color: var(--accent); }
 
 /* ---------- 운동 화면 ---------- */
 .run-top { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
@@ -402,9 +347,6 @@ body.paused .count, body.paused .ring-fg { opacity: .35; }
 .log-item small { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
 .log-main { min-width: 0; }
 .log-kind { display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
-.log-items { line-height: 1.45; }
-.hist-filter { margin-top: 14px; }
-.hist-filter .seg { font-size: 13px; }
 .log-item small + .chip { margin-top: 8px; }
 .badge-ok { color: var(--rest); background: color-mix(in srgb, var(--rest) 14%, transparent); }
 .badge-stop { color: var(--prep); background: color-mix(in srgb, var(--prep) 14%, transparent); }
@@ -466,10 +408,9 @@ body.paused .count, body.paused .ring-fg { opacity: .35; }
 .intro-dots i.on { background: var(--text); width: 18px; border-radius: 4px; }
 .log-item .chip + .chip { margin-left: 6px; }
 
-.weight-row {
-  width: 100%; margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); text-align: left;
-}
+.weights-card { width: 100%; margin-top: 10px; padding: 14px 16px 8px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); text-align: left; }
+.w-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 14px; font-weight: 600; }
+.w-item + .w-item { border-top: 1px solid var(--line); }
 .weight-ctl { display: flex; align-items: center; gap: 4px; }
 .weight-ctl button { width: 38px; height: 38px; border-radius: 12px; background: var(--surface-2); font-size: 22px; }
 .weight-ctl output { min-width: 64px; text-align: center; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -486,12 +427,6 @@ body.paused .count, body.paused .ring-fg { opacity: .35; }
 .modal-card p { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 8px; }
 .log-card { max-height: 86dvh; overflow-y: auto; }
 .log-card .log-kind { margin: 0; }
-.lm-hint { font-size: 13px !important; margin: 4px 0 6px !important; }
-#lm-body { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
-.lm-row { min-height: 52px; font-size: 16px; }
-.lm-row .cx-box { background: var(--rest); border-color: var(--rest); color: var(--bg); }
-.lm-row.off { opacity: .45; text-decoration: line-through; }
-.lm-row.off .cx-box { background: none; border-color: rgba(255,255,255,.25); color: transparent; }
 .danger-ghost { color: var(--hang); }
 
 /* ---------- 가로 모드: 왼쪽 큰 타이머, 오른쪽 정보 (보드 앞에 거치하고 멀리서 보기) ---------- */
@@ -516,3 +451,22 @@ body.paused .count, body.paused .ring-fg { opacity: .35; }
 }
 .screen-tip { align-self: center; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .import-btn { align-self: flex-start; margin-top: 10px; }
+
+/* ---------- 루틴 설명 · 주간 목표 · 백업 · 업데이트 ---------- */
+.rt-desc { margin-top: 12px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.rt-tag { display: inline-block; margin-right: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  color: var(--hang); background: color-mix(in srgb, var(--hang) 14%, transparent); }
+.goal { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.goal b { color: var(--text); }
+.goal-dots { display: flex; gap: 4px; }
+.goal-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-2); }
+.goal-dots i.on { background: var(--rest); }
+.btn-pair { display: flex; gap: 6px; }
+.log-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.log-chips:empty { display: none; }
+.log-item .chip + .chip { margin-left: 0; }
+.update-bar {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%); z-index: 20;
+  padding: 12px 20px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4); white-space: nowrap;
+}

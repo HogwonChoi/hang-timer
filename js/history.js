@@ -1,11 +1,13 @@
 'use strict';
-// 기록: 목록, 그래프, 상세(운동 빼기·삭제·메모)
-/* ================= 기록 ================= */
-// type 없는 예전 기록은 핑거보드
-const logType = l => l.type || 'fb';
+// 기록: 목록, 그래프(주별·루틴별·홀드별·맥스행 테스트), 상세(메모 수정·삭제)
+const logType = l => l.type || 'fb'; // type 없는 예전 기록은 핑거보드 (예전 ILV 기록은 ilv)
 const logTitle = l => l.title ?? (l.routine === 2 ? '마무리' : '웜업'); // 이전 버전 기록은 루틴 번호만 있음
-const TYPE_LABEL = { fb: 'Fingerboard', circuit: 'Circuit', ilv: 'ILV' };
-let histFilter = 'all';
+const isTest = l => l.rid === 'test';
+// 그립별 중량(weights) 또는 예전 단일 중량(weight)을 칩 문구로
+const weightChips = l => (l.weights
+  ? Object.entries(l.weights).filter(([, w]) => w).map(([g, w]) => `${g} ${weightLabel(w)}`)
+  : l.weight ? [weightLabel(l.weight)] : []);
+const maxWeight = l => (l.weights ? Math.max(...Object.values(l.weights)) : l.weight || 0);
 
 function logLine(l, time) {
   return logDetail(l, time) + (l.memo ? `<small class="log-memo">“${escapeHTML(l.memo)}”</small>` : '');
@@ -14,22 +16,14 @@ function logDetail(l, time) {
   const base = `${time} · ${l.sets}/${l.total}세트 · ${fmt(l.sec)}`;
   const chips = [];
   if (l.mm) chips.push(`${BOARDS[l.board]} · ${l.mm}mm`);
-  if (l.weight) chips.push(weightLabel(l.weight));
-  const chipHTML = chips.map(c => `<span class="chip">${c}</span>`).join('');
-  switch (logType(l)) {
-    case 'circuit':
-      return `<small>${base}</small><small class="log-items">${(l.items || []).map(escapeHTML).join(' · ')}</small>`;
-    case 'ilv':
-      return `<small>${base} · 유지 ${l.holdSec}s · 턱걸이 ${l.pullSec}s</small>${chipHTML}`;
-    default:
-      return `<small>${base} · 매달리기 ${l.hang}초</small>${chipHTML}`;
-  }
+  chips.push(...weightChips(l));
+  const chipHTML = `<span class="log-chips">${chips.map(c => `<span class="chip">${escapeHTML(c)}</span>`).join('')}</span>`;
+  if (logType(l) === 'ilv') return `<small>${base} · 유지 ${l.holdSec}s · 턱걸이 ${l.pullSec}s</small>${chipHTML}`;
+  return `<small>${base}</small>${chipHTML}`;
 }
 
 function renderHistory() {
-  document.querySelectorAll('[data-hf]').forEach(b => b.classList.toggle('active', b.dataset.hf === histFilter));
-  const all = readLog();
-  const log = histFilter === 'all' ? all : all.filter(l => logType(l) === histFilter);
+  const log = readLog();
   const now = new Date();
   const weekStart = new Date(now); weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7)); // 월요일 시작
@@ -47,30 +41,24 @@ function renderHistory() {
     const day = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
     if (day !== lastDay) { html += `<div class="log-day">${day}</div>`; lastDay = day; }
     const time = d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
-    const kind = histFilter === 'all' ? `<span class="log-kind">${TYPE_LABEL[logType(l)]}</span>` : '';
-    html += `<button class="log-item" data-ts="${l.ts}"><div class="log-main">${kind}<b>${escapeHTML(logTitle(l))}</b>${logLine(l, time)}</div>
+    html += `<button class="log-item" data-ts="${l.ts}"><div class="log-main"><b>${escapeHTML(logTitle(l))}</b>${logLine(l, time)}</div>
       <span class="chip ${l.completed ? 'badge-ok' : 'badge-stop'}">${l.completed ? '완료' : '중단'}</span></button>`;
   }
   $('log-list').innerHTML = html;
 }
 
-/* ---------- 기록 상세: 메모 수정 / 서킷 운동 빼기 / 기록 삭제 ---------- */
-let openLog = null; // { ts, keep:Set }
+/* ---------- 기록 상세: 메모 수정 / 기록 삭제 ---------- */
+let openLog = null; // { ts }
 
 function renderLogModal() {
   const l = readLog().find(x => x.ts === openLog.ts);
   const d = new Date(l.ts);
-  $('lm-kind').textContent = TYPE_LABEL[logType(l)];
+  $('lm-kind').textContent = logType(l) === 'ilv' ? 'ILV' : isTest(l) ? 'Test' : 'Fingerboard';
   $('lm-title').textContent = logTitle(l);
   $('lm-meta').innerHTML = `${d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })} `
     + `${d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}<br>${l.sets}/${l.total}세트 · ${fmt(l.sec)}`
-    + (l.weight ? ` · ${weightLabel(l.weight)}` : '') + (l.mm ? ` · ${BOARDS[l.board]} ${l.mm}mm` : '');
-  const isCx = logType(l) === 'circuit';
-  $('lm-body').innerHTML = isCx
-    ? '<p class="lm-hint">안 한 운동은 눌러서 빼세요</p>' + (l.items || []).map((n, k) => `
-      <button class="cx-row lm-row ${openLog.keep.has(k) ? '' : 'off'}" data-k="${k}">
-        <span class="cx-box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${escapeHTML(n)}</button>`).join('')
-    : '';
+    + (l.mm ? ` · ${BOARDS[l.board]} ${l.mm}mm` : '')
+    + weightChips(l).map(c => `<br>${escapeHTML(c)}`).join('');
 }
 
 $('log-list').addEventListener('click', e => {
@@ -78,17 +66,10 @@ $('log-list').addEventListener('click', e => {
   if (!b) return;
   const l = readLog().find(x => x.ts === +b.dataset.ts);
   if (!l) return;
-  openLog = { ts: l.ts, keep: new Set((l.items || []).map((_, k) => k)) };
+  openLog = { ts: l.ts };
   $('lm-memo').value = l.memo || '';
   renderLogModal();
   $('log-modal').hidden = false;
-});
-$('lm-body').addEventListener('click', e => {
-  const b = e.target.closest('[data-k]');
-  if (!b) return;
-  const k = +b.dataset.k;
-  if (openLog.keep.has(k)) openLog.keep.delete(k); else openLog.keep.add(k);
-  renderLogModal();
 });
 const closeLogModal = () => { $('log-modal').hidden = true; openLog = null; renderHistory(); };
 $('lm-close').addEventListener('click', closeLogModal);
@@ -97,15 +78,6 @@ $('lm-save').addEventListener('click', () => {
   const l = log.find(x => x.ts === openLog.ts);
   const memo = $('lm-memo').value.trim();
   if (memo) l.memo = memo; else delete l.memo;
-  if (logType(l) === 'circuit') {
-    const items = l.items.filter((_, k) => openLog.keep.has(k));
-    if (!items.length) {
-      if (!confirm('운동을 모두 뺐어요. 이 기록을 삭제할까요?')) return;
-      writeLog(log.filter(x => x.ts !== openLog.ts));
-      return closeLogModal();
-    }
-    l.items = items;
-  }
   writeLog(log);
   closeLogModal();
 });
@@ -115,7 +87,7 @@ $('lm-del').addEventListener('click', () => {
   closeLogModal();
 });
 
-// 완료한 운동만 집계: 최근 8주 주별 횟수 + 종류별 세부 그래프
+// 완료한 운동만 집계: 최근 8주 주별 횟수 + 맥스행 테스트 추이 + 루틴별·홀드별 횟수
 function chartsHTML(done, weekStart) {
   const WEEK = 7 * 86400000;
   const weeks = Array.from({ length: 8 }, (_, k) => {
@@ -142,31 +114,25 @@ function chartsHTML(done, weekStart) {
   const card = (label, rows, empty) => `<section class="card chart"><div class="label">${label}</div>
     ${rows.length ? hbars(rows) : `<p class="chart-empty">${empty}</p>`}</section>`;
 
-  let detail;
-  if (histFilter === 'all') detail = card('종류별 횟수', tally(l => TYPE_LABEL[logType(l)]), '');
-  else if (histFilter === 'fb') {
-    detail = card('루틴별 횟수', tally(logTitle), '')
-      + card('홀드별 횟수', tally(l => (l.mm ? `${BOARDS[l.board]} ${l.mm}mm` : null)), '운동을 마치고 홀드를 고르면 여기에 쌓여요');
-  } else if (histFilter === 'circuit') detail = card('운동별 횟수', tally(l => l.items), '');
-  else detail = weightTrendHTML(done) + card('중량별 횟수', tally(l => weightLabel(l.weight || 0)), '');
+  const detail = weightTrendHTML(done.filter(isTest))
+    + card('루틴별 횟수', tally(logTitle), '')
+    + card('홀드별 횟수', tally(l => (l.mm ? `${BOARDS[l.board]} ${l.mm}mm` : null)), '운동을 마치고 홀드를 고르면 여기에 쌓여요');
 
   return `<section class="card chart"><div class="label">주별 운동 횟수</div><div class="vbars">${weekBars}</div></section>${detail}`;
 }
 
-$('hist-filter').addEventListener('click', e => {
-  const b = e.target.closest('[data-hf]');
-  if (b) { histFilter = b.dataset.hf; renderHistory(); }
-});
 $('btn-history').addEventListener('click', () => { renderHistory(); show('history'); });
-$('btn-back').addEventListener('click', () => show('setup'));
+$('btn-back').addEventListener('click', () => { renderSetup(); show('setup'); });
 $('btn-clear').addEventListener('click', () => {
   if (confirm('기록을 모두 삭제할까요?')) { localStorage.removeItem(LOG_KEY); renderHistory(); }
 });
 
-// ILV 중량 변화: 최근 12번을 날짜순 꺾은선으로
-function weightTrendHTML(done) {
-  const pts = done.slice(0, 12).reverse().map(l => ({ w: l.weight || 0, d: new Date(l.ts) }));
-  if (pts.length < 2) return '<section class="card chart"><div class="label">중량 변화</div><p class="chart-empty">2번 이상 하면 변화가 그려져요</p></section>';
+// 맥스행 테스트 최대 중량 변화: 최근 12번을 날짜순 꺾은선으로
+function weightTrendHTML(tests) {
+  const label = '맥스행 테스트 · 10초 최대 추가 중량';
+  if (tests.length < 2) return `<section class="card chart"><div class="label">${label}</div><p class="chart-empty">`
+    + `'Max Hang Test' 루틴을 2번 이상 하면 변화가 그려져요${tests.length ? ` (지금 ${weightLabel(maxWeight(tests[0]))})` : ''}</p></section>`;
+  const pts = tests.slice(0, 12).reverse().map(l => ({ w: maxWeight(l), d: new Date(l.ts) }));
   const W = 320, H = 130, PX = 22, PT = 22, PB = 26;
   const ws = pts.map(p => p.w);
   let lo = Math.min(...ws), hi = Math.max(...ws);
@@ -177,6 +143,6 @@ function weightTrendHTML(done) {
   const dots = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="4" fill="var(--hang)" stroke="none"/>`
     + `<text x="${x(i).toFixed(1)}" y="${(y(p.w) - 9).toFixed(1)}" text-anchor="middle" class="wt-v">${p.w > 0 ? '+' : ''}${p.w}</text>`
     + `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="wt-d">${p.d.getMonth() + 1}/${p.d.getDate()}</text>`).join('');
-  return `<section class="card chart"><div class="label">중량 변화 (kg, 최근 ${pts.length}번)</div>
+  return `<section class="card chart"><div class="label">${label} (kg)</div>
     <svg class="wt-chart" viewBox="0 0 ${W} ${H}"><polyline points="${line}" fill="none" stroke="var(--hang)" stroke-width="2.5"/>${dots}</svg></section>`;
 }

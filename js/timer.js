@@ -1,37 +1,31 @@
 'use strict';
-// 타이머 엔진 (핑거보드 · ILV 공용), 완료 화면, 화면 꺼짐 감지
-/* ================= 타이머 (핑거보드 · ILV 공용) ================= */
+// 타이머 엔진, 화면 꺼짐 대응(운동 전체를 오디오로 녹음해 재생), 완료 화면(그립별 중량·홀드·메모)
 const RING = 2 * Math.PI * 90;
 const countEl = $('count');
 const ringEl = $('ring');
-let run = null; // { kind, steps, totalSets, i, end, remain, paused, lastSec, startedAt, setsDone, cfg, title }
-const ACTIVE = t => t === 'hang' || t === 'hold'; // 매달려 버티는 단계
+let run = null; // { steps, offs, totalSets, i, end, remain, paused, lastSec, startedAt, setsDone, cfg, title, rt }
+const ACTIVE = t => t === 'hang';
 
 function start() {
   unlockAudio();
-  if (settings.tab === 'circuit') return startCircuit();
   lockScreen();
-  let built, title;
-  if (settings.tab === 'ilv') {
-    built = buildIlvSteps(settings);
-    title = 'ILV Pull-up';
-  } else {
-    const rt = getRoutine(settings.routine);
-    built = buildSteps(rt.items, settings);
-    title = rt.title;
-  }
-  run = { kind: settings.tab, ...built, i: -1, paused: false, startedAt: Date.now(), setsDone: 0, cfg: { ...settings }, title };
-  $('run-routine').textContent = title;
+  const rt = getRoutine(settings.routine);
+  const built = buildSteps(rt.items, settings);
+  let acc = 0;
+  const offs = built.steps.map(s => { const o = acc; acc += s.dur; return o; }); // 각 단계 시작 시각(초)
+  run = { ...built, offs, i: -1, paused: false, startedAt: Date.now(), setsDone: 0, cfg: { ...settings }, title: rt.title, rt };
+  $('run-routine').textContent = rt.title;
   show('run');
   warmUpSound();
   enterStep(0, performance.now());
   loop();
+  if (settings.bgAudio) startBgAudio();
 }
 
 // 아이폰은 첫 소리가 늦게 나는 경우가 있어서, 시작 준비 때 작은 소리로 미리 깨워둔다
 function warmUpSound() {
   if (voiceOn()) say('Get ready');
-  else tone(880, 0.05, 0.12, 0.1, 'square');
+  else SFX.warm(0);
 }
 
 function enterStep(i, at) {
@@ -40,15 +34,14 @@ function enterStep(i, at) {
   run.end = at + st.dur * 1000;
   run.lastSec = st.dur;
   run.lastTick = performance.now();
-  countEl.textContent = st.dur;
+  countEl.textContent = Math.ceil((run.end - performance.now()) / 1000);
   countEl.classList.remove('last');
-  document.body.dataset.phase = st.type;
+  document.body.dataset.phase = st.type === 'off' ? 'rest' : st.type;
   $('screen-tip').hidden = st.type !== 'prep';
   renderStep();
 }
 
 function renderStep() {
-  if (run.kind === 'ilv') return renderIlvStep();
   const { steps, i, totalSets } = run;
   const st = steps[i];
   // 휴식/준비 중에는 다음 매달리기 그립을 미리 보여줌
@@ -57,7 +50,8 @@ function renderStep() {
   $('run-count').textContent = `세트 ${Math.max(focus.set, 1)} / ${totalSets}`;
   $('grip-art').innerHTML = handSVG(focus.fingers, focus.side, focus.grip);
   $('grip-tag').textContent = st.type === 'hang' ? '지금' : '다음';
-  $('grip-hands').textContent = SIDE_LABEL[focus.side] + (focus.reps > 1 ? ` · ${focus.rep}/${focus.reps}` : '');
+  $('grip-hands').textContent = SIDE_LABEL[focus.side] + (focus.reps > 1 ? ` · ${focus.rep}/${focus.reps}` : '')
+    + (focus.hn > 1 ? ` · ${focus.hk}/${focus.hn}번` : '');
   $('grip-name').textContent = exName(focus);
   $('grip-sub').textContent = exSub(focus);
 
@@ -66,53 +60,29 @@ function renderStep() {
   if (st.type === 'hang') {
     const nx = steps[i + 1];
     $('next').textContent = !nx ? '마지막 세트!'
+      : nx.type === 'off' ? `다음 · ${nx.dur}초 쉬고 ${nx.hk}/${nx.hn}번째`
       : nx.type === 'switch' ? `다음 · 손 바꾸기 ${nx.dur}초 → 오른손`
       : nx.type === 'hang' ? `다음 · 바로 ${SIDE_LABEL[nx.side]} ${exName(nx)}`
-      : `다음 · 휴식 ${nx.dur}초 → ${nextHang ? exName(nextHang) : ''}`;
+      : `다음 · 휴식 ${fmtRest(nx.dur)} → ${nextHang ? exName(nextHang) : ''}`;
   } else {
     $('next').textContent = after ? `그다음 · ${SIDE_LABEL[after.side]} ${exName(after)}` : '이번이 마지막 세트';
   }
   $('progress-bar').style.width = `${(run.setsDone / totalSets) * 100}%`;
 }
 
-// ILV 화면: 원 안에 I/L/V, 아래에 1세트 순서 중 현재 위치 표시
-const poseSVG = p => '<svg class="art grip-icon" viewBox="0 0 64 64">' +
-  '<circle cx="32" cy="32" r="30" fill="#1F2229" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>' +
-  `<text x="32" y="33" dy=".34em" text-anchor="middle" stroke="none" font-size="34" font-weight="800"` +
-  ` font-family="system-ui,-apple-system,sans-serif" style="fill:var(--accent,#FF5B4A)">${p}</text></svg>`;
-
-function renderIlvStep() {
-  const { steps, i, totalSets } = run;
-  const st = steps[i];
-  const nx = steps[i + 1];
-  $('phase').textContent = PHASE_LABEL[st.type];
-  $('run-count').textContent = `세트 ${st.set} / ${totalSets}`;
-  $('grip-art').innerHTML = poseSVG(st.pose);
-  $('grip-tag').textContent = st.type === 'hold' ? '지금' : '다음';
-  $('grip-hands').textContent = `${st.idx + 1} / ${ILV_ORDER.length}`;
-  $('grip-name').textContent = st.type === 'hold' ? `${POSE_NAME[st.pose]} ${st.dur}초`
-    : st.type === 'pull' ? `턱걸이 1개 → ${POSE_NAME[st.pose]}`
-    : `턱걸이 1개 → ${POSE_NAME[st.pose]}부터`;
-  $('grip-sub').innerHTML = ILV_ORDER.map((p, k) =>
-    `<span class="seq ${k === st.idx ? 'cur' : k < st.idx || (st.type === 'hold' && k === st.idx) ? 'past' : ''}">${p}</span>`).join(' ');
-  $('next').textContent = st.type === 'hold'
-    ? (!nx ? '마지막 자세!' : nx.type === 'rest' ? `세트 끝 · 휴식 ${nx.dur}초` : `다음 · 턱걸이 1개 → ${POSE_NAME[nx.pose]}`)
-    : st.type === 'pull' ? `올라가서 ${POSE_NAME[st.pose]} ${run.cfg.ilvHold}초 버티기`
-    : st.type === 'rest' ? '휴식 끝나면 턱걸이 1개부터' : '시작하면 턱걸이 1개부터';
-  $('progress-bar').style.width = `${(run.setsDone / totalSets) * 100}%`;
-}
-
-// 턱걸이 단계 시작 신호: 짧은 비프 (음성 모드는 "Pull up, L sit")
-function pullCue(pose) {
-  if (voiceOn()) say(`Pull up, ${POSE_SAY[pose]}`, 1.2);
-  else tone(587, 0, 0.28, 0.3, 'square'); // 카운트다운(880Hz)보다 낮은 음으로 구분
+// 단계가 바뀔 때 나는 소리 (실시간 재생용. 녹음 오디오도 같은 규칙으로 만든다)
+function transitionSfx(st, nx, t, c) {
+  if (!nx) { SFX.done(t, c); return; }
+  if (ACTIVE(st.type)) SFX.stop(t, c);  // 매달리기 끝 "뚜우~"
+  if (ACTIVE(nx.type)) SFX.go(t, c);    // 매달리기 시작 "띠이~"
 }
 
 function tick() {
   if (!run || run.paused) return;
   const now = performance.now();
-  // 화면 꺼짐 이벤트 없이 앱이 멈췄다 돌아온 경우(3초 넘게 틱이 끊김): 그 시간은 멈춘 것으로 치고 물어본다
+  // 틱이 3초 넘게 끊겼다 = 앱이 멈췄다 돌아옴. 녹음 오디오가 계속 재생 중이면 그 위치로 맞추고, 아니면 멈추고 물어본다
   if (run.lastTick && now - run.lastTick > 3000) {
+    if (bgPlaying()) return syncToAudio();
     run.end += now - run.lastTick;
     run.lastTick = now;
     return interrupted();
@@ -123,26 +93,25 @@ function tick() {
     if (st.countsSet) run.setsDone++;
     const nextI = run.i + 1;
     if (nextI >= run.steps.length) return finish(true);
-    const late = now - run.end > 1000;
-    if (!late) {
-      const nx = run.steps[nextI];
-      if (ACTIVE(st.type) && nx.type !== 'pull') sound.stop();   // 버티기 끝 "뚜우~"
-      if (ACTIVE(nx.type)) sound.go();                           // 버티기 시작 "띠이~"
-      else if (nx.type === 'pull') pullCue(nx.pose);              // 턱걸이 "뚜"
+    const nx = run.steps[nextI];
+    if (now - run.end <= 1000) {
+      transitionSfx(st, nx, 0);
+      if (ACTIVE(st.type)) vibrate(500);
+      if (ACTIVE(nx.type)) vibrate(250);
     }
     enterStep(nextI, run.end);
   }
   const remain = (run.end - now) / 1000;
   const sec = Math.ceil(remain);
   const st = run.steps[run.i];
-  const cdOn = st.type !== 'pull' && sec <= settings.cd; // 짧은 턱걸이 단계는 카운트다운 소리 없음
-  setLight(st.type === 'pull' ? '' : lightFor(sec));
+  const cdOn = sec <= settings.cd;
+  setLight(lightFor(sec));
   // 숫자·소리는 초가 바뀔 때만 갱신, 링은 매 프레임 부드럽게
   if (sec !== run.lastSec) {
     run.lastSec = sec;
     countEl.textContent = sec;
     countEl.classList.toggle('last', cdOn);
-    if (st.type === 'rest') restTenCue(sec, st.dur);
+    if (st.type === 'rest' && sec === 10 && st.dur >= 15) restTenCue();
     if (cdOn && sec >= 1) {
       countdown(sec);
       countEl.classList.remove('beat'); void countEl.offsetWidth; countEl.classList.add('beat');
@@ -151,11 +120,10 @@ function tick() {
   ringEl.style.strokeDashoffset = RING * (1 - remain / st.dur);
 }
 
-// 휴식이 10초 남았을 때 "삐삐" 두 번 (분필·자세 준비용). 휴식이 짧으면 생략
-function restTenCue(sec, dur) {
-  if (sec !== 10 || dur < 15) return;
+// 휴식이 10초 남았을 때 "삐삐" 두 번 (분필·자세 준비용)
+function restTenCue() {
   if (voiceOn()) say('Ten seconds');
-  else { tone(1175, 0, 0.12, 0.25, 'square'); tone(1175, 0.2, 0.12, 0.25, 'square'); }
+  else SFX.ten(0);
   vibrate([80, 80, 80]);
 }
 
@@ -169,6 +137,12 @@ function loop() {
 
 function stopLoop() { cancelAnimationFrame(raf); clearInterval(iv); }
 
+// 운동 시작부터 지금까지 흐른 시간(초): 녹음 오디오 위치와 맞출 때 씀
+function runElapsed() {
+  const left = run.paused ? run.remain : run.end - performance.now();
+  return run.offs[run.i] + run.steps[run.i].dur - left / 1000;
+}
+
 function togglePause() {
   if (!run) return;
   const now = performance.now();
@@ -179,6 +153,7 @@ function togglePause() {
     $('btn-pause').textContent = '일시정지';
     $('phase').textContent = PHASE_LABEL[run.steps[run.i].type];
     document.body.classList.remove('paused');
+    bgSeekPlay();
   } else {
     run.remain = run.end - now;
     run.paused = true;
@@ -186,6 +161,7 @@ function togglePause() {
     $('btn-pause').textContent = '계속';
     $('phase').textContent = 'PAUSED';
     document.body.classList.add('paused');
+    bgEl.pause();
   }
 }
 
@@ -206,28 +182,27 @@ function skip() {
   if (run.paused) togglePause();
   if (ACTIVE(run.steps[nextI].type)) sound.go();
   enterStep(nextI, performance.now());
+  bgSeekPlay();
 }
 
 function finish(completed) {
   stopLoop();
   releaseScreen();
+  stopBgAudio(completed);
   const r = run;
   run = null;
   document.body.classList.remove('paused');
   $('btn-pause').textContent = '일시정지';
   const elapsed = Math.round((Date.now() - r.startedAt) / 1000);
-  const entry = { ts: Date.now(), type: r.kind, title: r.title, sets: r.setsDone, total: r.totalSets, sec: elapsed, completed };
-  if (r.kind === 'ilv') Object.assign(entry, { holdSec: r.cfg.ilvHold, pullSec: r.cfg.ilvPull });
-  else entry.hang = r.cfg.hang;
-  logSession(entry);
+  logSession({ ts: Date.now(), type: 'fb', rid: r.rt.id, title: r.title, hang: r.cfg.hang,
+    sets: r.setsDone, total: r.totalSets, sec: elapsed, completed });
   if (!completed) return backToMain();
-  sound.done();
   vibrate([200, 100, 200]);
-  showDone(r.kind, r.title, elapsed, r.setsDone,
-    r.kind === 'ilv' ? [`${r.cfg.ilvHold}s`, '자세 유지'] : [`${r.cfg.hang}s`, '매달리기']);
+  showDone(r.rt, elapsed, r.setsDone);
 }
 
-// 1세트라도 했으면 기록. 완료 화면에서 중량·홀드를 덧붙이려고 ts 를 기억해 둔다
+// 1세트라도 했으면 기록. 완료 화면에서 중량·홀드·메모를 덧붙이려고 ts 를 기억해 둔다
+let doneTs = null;
 function logSession(entry) {
   doneTs = null;
   if (entry.sets <= 0) return;
@@ -239,29 +214,140 @@ function logSession(entry) {
 const lightFor = sec => (sec <= 1 ? 'red' : sec <= 3 ? 'yellow' : 'green');
 function setLight(l) { if (document.body.dataset.light !== l) document.body.dataset.light = l; }
 
-function backToMain() { setLight(''); document.body.dataset.phase = 'idle'; show('setup'); }
+function backToMain() { setLight(''); document.body.dataset.phase = 'idle'; renderSetup(); show('setup'); }
 
-// 완료 화면: 핑거보드는 중량+홀드, ILV는 중량만, 서킷은 둘 다 없음
-let doneKind = 'fb';
-function showDone(kind, title, elapsed, sets, [third, thirdLabel]) {
-  doneKind = kind;
+/* ================= 화면 꺼져도 소리: 운동 전체를 오디오 한 개로 만들어 음악처럼 재생 ================= */
+// 아이폰은 화면이 꺼지면 웹앱 코드는 멈추지만 재생 중인 오디오는 계속 틀어준다.
+// 그래서 시작할 때 모든 비프를 정해진 시각에 넣은 오디오를 만들어 재생하고, 화면 타이머는 그 위치에 맞춘다.
+const bgEl = new Audio();
+bgEl.setAttribute('playsinline', '');
+let bgReady = false;
+let bgUrl = null;
+const bgPlaying = () => bgReady && !bgEl.paused;
+
+// 8비트 모노 WAV (비프만 들어 있어 품질 충분, 30분에 약 20MB)
+function wavBlob(buf) {
+  const data = buf.getChannelData(0);
+  const n = data.length;
+  const bytes = new Uint8Array(44 + n);
+  const out = new DataView(bytes.buffer);
+  const str = (o, s) => [...s].forEach((ch, k) => { bytes[o + k] = ch.charCodeAt(0); });
+  str(0, 'RIFF'); out.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate, true);
+  out.setUint16(32, 1, true); out.setUint16(34, 8, true); str(36, 'data'); out.setUint32(40, n, true);
+  for (let k = 0; k < n; k++) {
+    const v = data[k] * 127 + 128;
+    bytes[44 + k] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
+async function renderSession(steps) {
+  const total = totalSec(steps) + 2;
+  let oc;
+  try { oc = new OfflineAudioContext(1, Math.ceil(total * 12000), 12000); }
+  catch { oc = new OfflineAudioContext(1, Math.ceil(total * 22050), 22050); }
+  const beepMode = !voiceOn(); // 음성 모드면 카운트다운·10초 알림은 실시간 음성으로
+  SFX.warm(0, oc);
+  let at = 0;
+  steps.forEach((st, i) => {
+    const end = at + st.dur;
+    if (beepMode) {
+      for (let s = Math.min(settings.cd, st.dur - 1); s >= 1; s--) SFX.beep(end - s, oc);
+      if (st.type === 'rest' && st.dur >= 15) SFX.ten(end - 10, oc);
+    }
+    transitionSfx(st, steps[i + 1], end, oc);
+    at = end;
+  });
+  return wavBlob(await oc.startRendering());
+}
+
+const SILENT = URL.createObjectURL(wavBlob({ sampleRate: 8000, getChannelData: () => new Float32Array(800) }));
+
+function startBgAudio() {
+  bgReady = false;
+  // 버튼을 누른 순간(사용자 동작 안)에 재생을 한 번 시작해 둬야 나중에 이어서 재생할 수 있다
+  bgEl.src = SILENT;
+  bgEl.play().catch(() => {});
+  const myRun = run;
+  renderSession(run.steps).then(blob => {
+    if (run !== myRun) return; // 그사이 종료됨
+    if (bgUrl) URL.revokeObjectURL(bgUrl);
+    bgUrl = URL.createObjectURL(blob);
+    bgEl.src = bgUrl;
+    bgReady = true;
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: run.title, artist: 'Hangry', artwork: [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      });
+      navigator.mediaSession.setActionHandler('pause', () => { if (run && !run.paused) togglePause(); });
+      navigator.mediaSession.setActionHandler('play', () => { if (run && run.paused) togglePause(); });
+    }
+    if (!run.paused) bgSeekPlay();
+  }).catch(() => { bgReady = false; }); // 만들기 실패 시 실시간 소리만 사용
+}
+
+// 화면 타이머 위치로 오디오를 맞춰 재생. 재생되면 실시간 비프는 끈다(겹치지 않게)
+function bgSeekPlay() {
+  if (!bgReady || !run || run.paused) return;
+  bgEl.currentTime = runElapsed();
+  bgEl.play().then(() => { liveMuted = true; }).catch(() => { liveMuted = false; });
+}
+
+function stopBgAudio(completed) {
+  // 끝까지 했으면 완료 멜로디가 녹음 끝에 들어 있으니 잠깐 더 재생
+  if (bgPlaying() && completed) setTimeout(() => bgEl.pause(), 1500);
+  else { bgEl.pause(); if (completed) SFX.done(0, ctx); }
+  setTimeout(() => { liveMuted = false; }, completed ? 1600 : 0);
+  bgReady = false;
+}
+bgEl.addEventListener('pause', () => { if (!run || run.paused) liveMuted = false; });
+
+// 오디오 재생 위치(= 실제 흐른 시간)로 화면 타이머를 맞춘다
+function syncToAudio() {
+  const t = bgEl.currentTime;
+  let i = run.offs.findIndex((o, k) => t < o + run.steps[k].dur);
+  if (i < 0) return finish(true);
+  run.setsDone = run.steps.slice(0, i).filter(s => s.countsSet).length;
+  enterStep(i, performance.now() - (t - run.offs[i]) * 1000);
+}
+
+/* ================= 완료 화면 ================= */
+function showDone(rt, elapsed, sets) {
   setLight('');
   document.body.dataset.phase = 'done';
-  $('done-sub').textContent = title;
+  $('done-sub').textContent = rt.title;
   $('d-time').textContent = fmt(elapsed);
   $('d-sets').textContent = sets;
-  $('d-hang').textContent = third;
-  $('d-hang-l').textContent = thirdLabel;
-  $('weight-row').hidden = kind === 'circuit';
-  $('hold-pick').hidden = kind !== 'fb';
+  const hangs = [...new Set(rt.items.map(x => itemTimes(x, settings).hang))];
+  $('d-hang').textContent = hangs.length === 1 ? `${hangs[0]}s` : `${Math.min(...hangs)}~${Math.max(...hangs)}s`;
+  doneGrips = [...new Set(rt.items.map(exName))];
+  $('weights-title').textContent = rt.test ? '10초 버틴 최대 추가 중량' : '그립별 추가 중량';
   $('memo').value = '';
+  renderWeights();
   renderHold();
-  renderWeight();
   show('done');
 }
 
-/* ================= 완료 후 홀드 선택 (보드 그림 터치) ================= */
-let doneTs = null;
+/* ---------- 그립별 추가 중량 (마지막 값 기억) ---------- */
+let doneGrips = [];
+const weightLabel = w => (w === 0 ? '맨몸' : `${w > 0 ? '+' : '−'}${Math.abs(w)}kg`);
+function renderWeights() {
+  $('weights').innerHTML = doneGrips.map((g, k) => `
+    <div class="w-item"><span>${escapeHTML(g)}</span><div class="weight-ctl">
+      <button data-w="-1" data-g="${k}" aria-label="줄이기">−</button><output>${weightLabel(settings.gw[g] || 0)}</output>
+      <button data-w="1" data-g="${k}" aria-label="늘리기">+</button></div></div>`).join('');
+}
+$('weights').addEventListener('click', e => {
+  const b = e.target.closest('[data-w]');
+  if (!b) return;
+  const g = doneGrips[+b.dataset.g];
+  settings.gw[g] = Math.min(60, Math.max(-40, (settings.gw[g] || 0) + 2.5 * +b.dataset.w));
+  saveSettings(); renderWeights();
+});
+
+/* ---------- 홀드 선택 (보드 그림 터치) ---------- */
 const findHold = (board, id) => (BOARD_HOLDS[board] || []).find(h => h.id === id);
 function renderHold() {
   $('board-seg').innerHTML = Object.entries(BOARDS).map(([k, name]) =>
@@ -283,6 +369,7 @@ $('board-art').addEventListener('click', e => {
   settings.hold = settings.hold === g.dataset.hold ? null : g.dataset.hold; // 다시 누르면 선택 해제
   saveSettings(); renderHold();
 });
+
 // 완료 화면에서 고른 홀드·중량·메모를 방금 저장한 기록에 덧붙인다
 function saveDoneExtras() {
   if (!doneTs) return;
@@ -290,20 +377,12 @@ function saveDoneExtras() {
   const entry = log.find(l => l.ts === doneTs);
   if (!entry) return;
   const h = findHold(settings.board, settings.hold);
-  if (h && doneKind === 'fb') { entry.board = settings.board; entry.mm = h.mm; entry.hold = h.id; }
-  if (doneKind !== 'circuit') entry.weight = settings.weight;
+  if (h) { entry.board = settings.board; entry.mm = h.mm; entry.hold = h.id; }
+  entry.weights = Object.fromEntries(doneGrips.map(g => [g, settings.gw[g] || 0]));
   const memo = $('memo').value.trim();
   if (memo) entry.memo = memo;
   writeLog(log);
 }
-
-/* ================= 완료 후 추가 중량 ================= */
-const weightLabel = w => (w === 0 ? '맨몸' : `${w > 0 ? '+' : '−'}${Math.abs(w)}kg`);
-const renderWeight = () => { $('v-weight').textContent = weightLabel(settings.weight); };
-[['btn-w-minus', -2.5], ['btn-w-plus', 2.5]].forEach(([id, d]) => $(id).addEventListener('click', () => {
-  settings.weight = Math.min(40, Math.max(-40, settings.weight + d));
-  saveSettings(); renderWeight();
-}));
 
 $('btn-start').addEventListener('click', start);
 $('btn-pause').addEventListener('click', togglePause);
@@ -314,8 +393,8 @@ $('btn-stop').addEventListener('click', () => {
 });
 $('btn-done').addEventListener('click', () => { saveDoneExtras(); backToMain(); });
 
-
-// 화면이 꺼지거나 앱을 벗어나면 소리가 멈추므로 자동 일시정지 → 돌아오면 이어갈지 물어본다
+/* ---------- 화면 꺼짐 / 앱 전환 ---------- */
+// 녹음 오디오가 재생 중이면 계속 진행, 아니면 소리가 멈추므로 자동 일시정지 → 돌아오면 이어갈지 물어본다
 function interrupted() {
   if (!run) return;
   if (!run.paused) togglePause();
@@ -324,11 +403,12 @@ function interrupted() {
 document.addEventListener('visibilitychange', () => {
   if (!run) return;
   if (document.visibilityState === 'hidden') {
-    if (!run.paused) { togglePause(); run.autoPaused = true; }
+    if (!run.paused && !bgPlaying()) { togglePause(); run.autoPaused = true; }
   } else {
     lockScreen();
     if (ctx) ctx.resume();
-    if (run.autoPaused) { run.autoPaused = false; interrupted(); }
+    if (bgPlaying()) syncToAudio();
+    else if (run.autoPaused) { run.autoPaused = false; interrupted(); }
   }
 });
 $('btn-resume').addEventListener('click', () => {
@@ -340,4 +420,5 @@ $('btn-restart-step').addEventListener('click', () => {
   if (!run) return;
   if (run.paused) togglePause();
   enterStep(run.i, performance.now());
+  bgSeekPlay();
 });
