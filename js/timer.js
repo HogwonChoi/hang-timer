@@ -67,6 +67,7 @@ function renderStep() {
     const nx = steps[i + 1];
     $('next').textContent = !nx ? '마지막 세트!'
       : nx.type === 'switch' ? `다음 · 손 바꾸기 ${nx.dur}초 → 오른손`
+      : nx.type === 'hang' ? `다음 · 바로 ${SIDE_LABEL[nx.side]} ${exName(nx)}`
       : `다음 · 휴식 ${nx.dur}초 → ${nextHang ? exName(nextHang) : ''}`;
   } else {
     $('next').textContent = after ? `그다음 · ${SIDE_LABEL[after.side]} ${exName(after)}` : '이번이 마지막 세트';

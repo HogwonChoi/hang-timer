@@ -6,8 +6,9 @@ const exRowHTML = it => {
     `<span class="chip">${it.one ? '한손 · 좌/우' : '양손'}</span>`,
     it.reps > 1 ? `<span class="chip chip-accent">×${it.reps}</span>` : '',
   ].join('');
+  const time = it.t ? `<small class="ex-time">${timesLabel(it.t, it.one)}</small>` : '';
   return `<div class="ex-art">${handSVG(it.fingers, it.one ? 'L' : 'both', it.grip)}</div>
-    <div class="ex-name">${exName(it)}</div><div class="ex-tags">${tags}</div>`;
+    <div class="ex-name">${exName(it)}${time}</div><div class="ex-tags">${tags}</div>`;
 };
 
 const TAB_NAME = { fb: 'Fingerboard', circuit: 'Circuit', ilv: 'ILV Pull-up' };
@@ -33,6 +34,8 @@ function renderSetup() {
   $('btn-edit').textContent = rt.builtin ? '복사해서 편집' : '편집';
   $('btn-share').hidden = !!rt.builtin;
   $('rest-hint').textContent = `휴식 ${SET_LEN - settings.hang}초`;
+  // 모든 동작이 시간 직접 설정이면 이 값은 안 쓰인다는 걸 알려줌
+  $('hang-label').textContent = rt.items.every(x => x.t) ? '이 루틴은 동작별 시간을 써요 · 아래 값은 기본 1분 동작용' : '매달리기 · 1세트 = 1분';
   document.querySelectorAll('[data-q]').forEach(b => b.classList.toggle('active', +b.dataset.q === settings.hang));
   const fb = buildSteps(rt.items, settings);
   $('list-summary').textContent = `${rt.items.length}개 동작 · ${fb.totalSets}세트`;

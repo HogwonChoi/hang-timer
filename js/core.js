@@ -85,8 +85,13 @@ let cxList = JSON.parse(localStorage.getItem(CX_KEY) || 'null') || CX_DEFAULT;
 const saveCx = () => localStorage.setItem(CX_KEY, JSON.stringify(cxList));
 
 /* ================= 시퀀스 생성 ================= */
+// 동작 시간: item.t = { hang, sw, rest } 가 있으면 직접 설정, 없으면 기본(1세트 = 1분, 메인 화면 매달리기 시간)
+const itemTimes = (it, { hang, sw }) => it.t || { hang, sw, rest: SET_LEN - hang };
+const timesLabel = (t, one) => `${t.hang}s${one ? ` · 바꿈 ${t.sw}s` : ''} · 휴식 ${t.rest}s`;
+
 // countsSet: 이 단계가 끝나면 세트 1개 완료로 센다
-function buildSteps(items, { hang, sw, prep }) {
+function buildSteps(items, cfg) {
+  const { prep } = cfg;
   const sets = [];
   for (const item of items) {
     for (let r = 1; r <= item.reps; r++) sets.push({ ...item, rep: r });
@@ -94,14 +99,15 @@ function buildSteps(items, { hang, sw, prep }) {
   const steps = [{ type: 'prep', dur: prep, set: 0 }];
   sets.forEach((s, i) => {
     const base = { fingers: s.fingers, grip: s.grip, rep: s.rep, reps: s.reps, set: i + 1 };
+    const t = itemTimes(s, cfg);
     if (s.one) {
-      steps.push({ ...base, type: 'hang', dur: hang, side: 'L' });
-      steps.push({ ...base, type: 'switch', dur: sw, side: 'L' });
-      steps.push({ ...base, type: 'hang', dur: hang, side: 'R', countsSet: true });
+      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'L' });
+      if (t.sw > 0) steps.push({ ...base, type: 'switch', dur: t.sw, side: 'L' });
+      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'R', countsSet: true });
     } else {
-      steps.push({ ...base, type: 'hang', dur: hang, side: 'both', countsSet: true });
+      steps.push({ ...base, type: 'hang', dur: t.hang, side: 'both', countsSet: true });
     }
-    if (i < sets.length - 1) steps.push({ ...base, type: 'rest', dur: SET_LEN - hang });
+    if (i < sets.length - 1 && t.rest > 0) steps.push({ ...base, type: 'rest', dur: t.rest });
   });
   return { steps, totalSets: sets.length };
 }

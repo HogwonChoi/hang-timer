@@ -4,6 +4,11 @@
 let draft = null;      // { id, title, items }
 let draftOrig = '';    // 변경 여부 확인용
 const addSel = { fingers: 'imrp', grip: 'half', one: false };
+let lastT = null;      // 이 루틴에서 마지막으로 쓴 직접 설정 시간 → 다음 동작의 기본값
+
+// 시간 조절: 10초 미만은 1초, 그 이상은 5초 단위
+const stepT = (v, d) => Math.min(120, Math.max(0, v + d * (v + (d > 0 ? 0 : -1) < 10 ? 1 : 5)));
+const defaultT = () => lastT ? { ...lastT } : { hang: settings.hang, sw: settings.sw, rest: SET_LEN - settings.hang };
 
 function openEditor(src) {
   if (!src) {
@@ -14,6 +19,7 @@ function openEditor(src) {
     draft = structuredClone(src);
   }
   draftOrig = JSON.stringify(draft);
+  lastT = [...draft.items].reverse().find(x => x.t)?.t || null;
   $('ed-heading').textContent = draft.id ? '루틴 편집' : '새 루틴';
   $('ed-name').value = draft.title;
   $('btn-ed-delete').hidden = !draft.id;
@@ -24,7 +30,8 @@ function openEditor(src) {
 function renderEditor() {
   const { steps, totalSets } = buildSteps(draft.items, settings);
   $('ed-summary').textContent = draft.items.length
-    ? `${draft.items.length}개 동작 · ${totalSets}세트 · 총 ${fmt(totalSec(steps))} (매달리기 ${settings.hang}초 기준)`
+    ? `${draft.items.length}개 동작 · ${totalSets}세트 · 총 ${fmt(totalSec(steps))}`
+      + (draft.items.some(x => !x.t) ? ` (기본 1분 동작은 매달리기 ${settings.hang}초 기준)` : '')
     : '아래에서 그립을 골라 추가하세요';
   const last = draft.items.length - 1;
   $('ed-list').innerHTML = draft.items.map((x, i) => `
@@ -37,7 +44,12 @@ function renderEditor() {
           <div class="mini-step">
             <button data-act="minus" aria-label="횟수 줄이기">−</button><span>×${x.reps}</span><button data-act="plus" aria-label="횟수 늘리기">+</button>
           </div>
+          <button class="chip ed-hands ${x.t ? 'chip-accent' : ''}" data-act="mode">${x.t ? '시간 직접' : '기본 1분'}</button>
         </div>
+        ${x.t ? `<div class="t-grid">${[['hang', '매달리기'], ...(x.one ? [['sw', '손 바꿈']] : []), ['rest', '휴식']].map(([k, l]) => `
+          <div class="t-cell"><span>${l}</span><div class="mini-step">
+            <button data-act="t-" data-k="${k}" aria-label="${l} 줄이기">−</button><span>${x.t[k]}s</span><button data-act="t+" data-k="${k}" aria-label="${l} 늘리기">+</button>
+          </div></div>`).join('')}</div>` : ''}
       </div>
       <div class="ed-move">
         <button data-act="up" aria-label="위로" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
@@ -70,6 +82,14 @@ $('ed-list').addEventListener('click', e => {
     case 'up': if (i > 0) [items[i - 1], items[i]] = [items[i], items[i - 1]]; break;
     case 'down': if (i < items.length - 1) [items[i + 1], items[i]] = [items[i], items[i + 1]]; break;
     case 'del': items.splice(i, 1); break;
+    case 'mode':
+      if (x.t) delete x.t;
+      else { x.t = defaultT(); lastT = { ...x.t }; }
+      break;
+    case 't-': case 't+':
+      x.t[b.dataset.k] = stepT(x.t[b.dataset.k], b.dataset.act === 't+' ? 1 : -1);
+      lastT = { ...x.t };
+      break;
   }
   renderEditor();
 });
@@ -80,7 +100,9 @@ $('add-fingers').addEventListener('click', e => {
 document.querySelectorAll('[data-addgrip]').forEach(b => b.addEventListener('click', () => { addSel.grip = b.dataset.addgrip; renderEditor(); }));
 document.querySelectorAll('[data-addone]').forEach(b => b.addEventListener('click', () => { addSel.one = b.dataset.addone === '1'; renderEditor(); }));
 $('btn-ed-add').addEventListener('click', () => {
-  draft.items.push(ex(addSel.fingers, addSel.grip, 1, addSel.one));
+  const it = ex(addSel.fingers, addSel.grip, 1, addSel.one);
+  if (lastT) it.t = { ...lastT }; // 직전에 쓴 시간을 그대로 제안
+  draft.items.push(it);
   renderEditor();
   $('ed-list').lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
@@ -117,7 +139,7 @@ const toB64url = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).
 const fromB64url = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 
 function shareLink(r) {
-  const code = toB64url(JSON.stringify({ t: r.title, i: r.items.map(x => [x.fingers, x.grip, x.reps, x.one ? 1 : 0]) }));
+  const code = toB64url(JSON.stringify({ t: r.title, i: r.items.map(x => [x.fingers, x.grip, x.reps, x.one ? 1 : 0, ...(x.t ? [[x.t.hang, x.t.sw, x.t.rest]] : [])]) }));
   return `${location.origin}${location.pathname}#r=${code}`;
 }
 
@@ -128,9 +150,15 @@ function parseShared(text) {
   try { data = JSON.parse(fromB64url(code)); } catch { return null; }
   if (!data || typeof data.t !== 'string' || !Array.isArray(data.i) || !data.i.length || data.i.length > 50) return null;
   const items = [];
-  for (const [f, g, reps, one] of data.i) {
+  const okSec = v => Number.isInteger(v) && v >= 0 && v <= 120;
+  for (const [f, g, reps, one, t] of data.i) {
     if (!FINGERS[f] || !GRIPS[g] || !Number.isInteger(reps) || reps < 1 || reps > 10) return null;
-    items.push(ex(f, g, reps, !!one));
+    const it = ex(f, g, reps, !!one);
+    if (t) {
+      if (!Array.isArray(t) || t.length !== 3 || !t.every(okSec) || t[0] < 1) return null;
+      it.t = { hang: t[0], sw: t[1], rest: t[2] };
+    }
+    items.push(it);
   }
   return { title: data.t.slice(0, 20) || '공유받은 루틴', items };
 }
