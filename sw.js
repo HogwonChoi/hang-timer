@@ -1,5 +1,5 @@
 // 온라인이면 항상 최신 파일을 받고, 오프라인이면 캐시로 동작
-const VERSION = 'hangry-v9';
+const VERSION = 'hangry-v10';
 const ASSETS = [
   './', './index.html', './style.css', './art.js', './manifest.webmanifest',
   './js/core.js', './js/setup.js', './js/editor.js', './js/timer.js', './js/history.js', './js/main.js',
