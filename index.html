@@ -105,7 +105,7 @@
       <div class="row">
         <div>
           <div class="row-title">카운트다운 소리</div>
-          <button class="link-btn" id="btn-preview">▶ 들어보기</button>
+          <button class="link-btn" id="btn-preview">소리 테스트 / 다시 켜기</button>
         </div>
         <div class="segmented seg-sm">
           <button class="seg" data-sound="beep">대회 비프</button>
@@ -147,6 +147,7 @@
         <div><div class="row-title">사용법</div><div class="row-sub">처음 안내 다시 보기</div></div>
         <button class="link-btn" id="btn-intro-again">보기</button>
       </div>
+      <p class="row-sub" id="sound-status" role="status"></p>
     </section>
   </main>
 
@@ -223,14 +224,24 @@
       <button id="btn-pause" class="btn-pause">일시정지</button>
       <button id="btn-skip" class="btn-ghost">건너뛰기</button>
     </div>
+    <button id="btn-audio-recover" class="text-btn">소리 테스트 / 다시 켜기</button>
+    <p id="run-audio-status" class="screen-tip" role="status"></p>
     <div class="progress"><div id="progress-bar"></div></div>
 
     <div class="modal" id="resume-modal" hidden>
       <div class="modal-card">
         <b>잠시 멈췄어요</b>
-        <p>화면이 꺼진 동안 소리가 멈췄어요.<br>(설정 → 화면 꺼져도 소리를 켜면 계속 진행돼요)</p>
+        <p>소리가 중단되어 운동을 멈췄어요.<br>소리와 자세를 확인한 뒤 이어서 해주세요.</p>
         <button id="btn-resume" class="btn-pause">이어서 하기</button>
         <button id="btn-restart-step" class="btn-ghost">지금 단계 처음부터</button>
+      </div>
+    </div>
+    <div class="modal" id="audio-modal" hidden>
+      <div class="modal-card">
+        <b>운동 소리 준비</b>
+        <p id="audio-message" role="status" style="word-break: keep-all">소리를 준비하고 있어요. 아직 매달리지 마세요.</p>
+        <button id="btn-audio-start" class="btn-pause" disabled>소리 준비 중</button>
+        <button id="btn-audio-cancel" class="text-btn">취소</button>
       </div>
     </div>
   </main>
