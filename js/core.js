@@ -259,6 +259,11 @@ function countdown(n) {
 // 설정 화면 "들어보기": 카운트다운 → 종료음 → 시작음
 let previewTimers = [];
 async function preview() {
+  if (!$('sound-status')) {
+    const status = document.createElement('p');
+    status.id = 'sound-status'; status.className = 'row-sub'; status.setAttribute('role', 'status');
+    $('btn-preview').parentElement.append(status);
+  }
   clearSounds();
   const generation = soundGeneration;
   try { await unlockAudio(true); }

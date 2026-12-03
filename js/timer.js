@@ -6,6 +6,34 @@ const ringEl = $('ring');
 let run = null; // end: WAV 사용 시 미디어 시각(ms), 실시간 모드에서는 performance.now() 기준
 const ACTIVE = t => t === 'hang';
 
+// 설치된 v8 워커는 HTML만 구 캐시에서 가져올 수 있다. 새 UI가 없어도 복구 가능한 화면을 만든다.
+function ensureAudioControls() {
+  const screen = $('run');
+  const add = (parent, tag, id, text, className) => {
+    if ($(id)) return $(id);
+    const element = document.createElement(tag);
+    element.id = id; element.textContent = text; element.className = className;
+    parent.append(element);
+    return element;
+  };
+  add(screen, 'button', 'btn-audio-recover', '소리 테스트 / 다시 켜기', 'text-btn');
+  add(screen, 'p', 'run-audio-status', '', 'screen-tip').setAttribute('role', 'status');
+  if (!$('audio-modal')) {
+    const modal = add(screen, 'div', 'audio-modal', '', 'modal');
+    modal.hidden = true;
+    const card = document.createElement('div'); card.className = 'modal-card'; modal.append(card);
+    add(card, 'b', 'audio-title', '운동 소리 준비', '');
+    add(card, 'p', 'audio-message', '', '').setAttribute('role', 'status');
+    add(card, 'button', 'btn-audio-start', '소리 준비 중', 'btn-pause');
+    add(card, 'button', 'btn-audio-cancel', '취소', 'text-btn');
+  }
+  const silent = add($('btn-audio-start').parentElement, 'button', 'btn-audio-silent', '소리 없이 화면으로 시작', 'btn-ghost');
+  $('btn-audio-cancel').before(silent);
+  $('audio-message').style.wordBreak = 'keep-all';
+  silent.hidden = true;
+}
+ensureAudioControls();
+
 function start() {
   if (run) return;
   bgEl.pause();
@@ -28,6 +56,7 @@ function start() {
   $('audio-message').textContent = '소리를 준비하고 있어요. 아직 매달리지 마세요.';
   $('btn-audio-start').disabled = true;
   $('btn-audio-start').textContent = '소리 준비 중';
+  $('btn-audio-silent').hidden = true;
   if (settings.bgAudio) startBgAudio();
   else audioPrepared('화면을 켜 두고 사용해주세요. 실시간 소리로 시작합니다.');
 }
@@ -114,7 +143,7 @@ function tick() {
     if (nextI >= run.steps.length) return finish(true);
     const nx = run.steps[nextI];
     if (now - run.end <= 1000) {
-      transitionSfx(st, nx, 0);
+      if (!run.silent) transitionSfx(st, nx, 0);
       if (ACTIVE(st.type)) vibrate(500);
       if (ACTIVE(nx.type)) vibrate(250);
     }
@@ -130,9 +159,9 @@ function tick() {
     run.lastSec = sec;
     countEl.textContent = sec;
     countEl.classList.toggle('last', cdOn);
-    if (st.type === 'rest' && sec === 10 && st.dur >= 15) restTenCue();
+    if (!run.silent && st.type === 'rest' && sec === 10 && st.dur >= 15) restTenCue();
     if (cdOn && sec >= 1) {
-      countdown(sec);
+      if (!run.silent) countdown(sec);
       countEl.classList.remove('beat'); void countEl.offsetWidth; countEl.classList.add('beat');
     }
   }
@@ -193,18 +222,18 @@ function skip() {
   const st = run.steps[run.i];
   if (st.countsSet) run.setsDone++;
   const nextI = run.i + 1;
-  if (nextI >= run.steps.length) return finish(true);
+  if (nextI >= run.steps.length) return finish(true, false);
   if (!run.paused) togglePause();
   run.elapsed = run.offs[nextI];
   enterStep(nextI, performance.now());
   resumeWorkout(true);
 }
 
-function finish(completed) {
-  const elapsed = Math.round(runElapsed());
+function finish(completed, natural = true) {
+  const elapsed = run.startedAt ? Math.round((Date.now() - run.startedAt) / 1000) : 0;
   stopLoop();
   releaseScreen();
-  stopBgAudio(completed);
+  stopBgAudio(completed, natural);
   const r = run;
   run = null;
   document.body.classList.remove('paused');
@@ -260,28 +289,43 @@ function wavBlob(buf) {
   return new Blob([bytes], { type: 'audio/wav' });
 }
 
-async function renderSession(steps) {
+const MAX_AUDIO_SAMPLES = 12000000; // float32 48MB + WAV 12MB 이하 (디코더 메모리는 별도)
+let renderingAudio = false;
+async function renderSession(steps, owner = run) {
   const total = totalSec(steps) + 2;
-  let oc;
-  try { oc = new OfflineAudioContext(1, Math.ceil(total * 12000), 12000); }
-  catch { oc = new OfflineAudioContext(1, Math.ceil(total * 22050), 22050); }
-  const beepMode = !voiceOn(); // 음성 모드는 기존처럼 화면이 켜져 있을 때 음성 안내
-  let at = 0;
-  steps.forEach((st, i) => {
-    const end = at + st.dur;
-    if (beepMode) {
-      for (let s = Math.min(settings.cd, st.dur - 1); s >= 1; s--) SFX.beep(end - s, oc);
-      if (st.type === 'rest' && st.dur >= 15) SFX.ten(end - 10, oc);
+  if (!Number.isFinite(total) || total > 15 * 60 || total * 12000 > MAX_AUDIO_SAMPLES) {
+    throw new Error('긴 운동은 화면을 켜 두고 실시간 소리로 사용해주세요');
+  }
+  if (renderingAudio) throw new Error('이전 소리 준비가 끝날 때까지 실시간 소리를 사용해주세요');
+  renderingAudio = true;
+  try {
+    let oc;
+    try { oc = new OfflineAudioContext(1, Math.ceil(total * 12000), 12000); }
+    catch {
+      if (total * 22050 > MAX_AUDIO_SAMPLES) throw new Error('오디오 메모리 한도 초과');
+      oc = new OfflineAudioContext(1, Math.ceil(total * 22050), 22050);
     }
-    transitionSfx(st, steps[i + 1], end, oc);
-    at = end;
-  });
-  return wavBlob(await oc.startRendering());
+    const beepMode = !voiceOn(); // 음성 모드는 기존처럼 화면이 켜져 있을 때 음성 안내
+    let at = 0;
+    steps.forEach((st, i) => {
+      const end = at + st.dur;
+      if (beepMode) {
+        for (let s = Math.min(settings.cd, st.dur - 1); s >= 1; s--) SFX.beep(end - s, oc);
+        if (st.type === 'rest' && st.dur >= 15) SFX.ten(end - 10, oc);
+      }
+      transitionSfx(st, steps[i + 1], end, oc);
+      at = end;
+    });
+    const buffer = await oc.startRendering();
+    if (owner && (run !== owner || owner.renderExpired)) throw new Error('취소된 소리 준비');
+    return wavBlob(buffer);
+  } finally { renderingAudio = false; }
 }
 
 function startBgAudio() {
   bgReady = false;
   const myRun = run;
+  if (bgUrl) { bgEl.removeAttribute('src'); bgEl.load(); URL.revokeObjectURL(bgUrl); bgUrl = null; }
   audioTimeout(renderSession(run.steps), 30000).then(blob => {
     if (run !== myRun) return; // 그사이 종료됨
     if (bgUrl) URL.revokeObjectURL(bgUrl);
@@ -300,23 +344,26 @@ function startBgAudio() {
       + (voiceOn() ? ' 음성 안내는 화면을 켜 두세요. 잠금 화면에서는 시작·종료 비프만 나옵니다.' : ''));
   }).catch(err => {
     if (run !== myRun) return;
+    myRun.renderExpired = true;
     console.warn('운동 오디오 준비 실패', err);
     bgReady = false;
-    audioPrepared('녹음 소리를 준비하지 못했어요. 화면을 켜 두고 실시간 비프로 시작해주세요.');
+    audioPrepared('녹음 소리를 준비하지 못했거나 길이·메모리 한도를 넘었어요. 화면을 켜 두고 실시간 소리로 시작해주세요.');
   });
 }
 
 // 반드시 클릭 동기 구간에서 resume/play를 호출. 준비 중에는 운동 시계를 멈춘다.
-async function resumeWorkout(seek = false) {
+async function resumeWorkout(seek = false, silent = false) {
   if (!run || !run.paused || run.resuming) return;
   const r = run, operation = ++r.operation;
   r.resuming = true;
   clearSounds();
-  const ready = unlockAudio();
+  const ready = silent || r.silent ? Promise.resolve() : unlockAudio();
   ready.catch(err => console.warn('실시간 오디오 복구', err));
   $('btn-audio-start').disabled = true;
   $('audio-message').textContent = '소리 재생을 확인하고 있어요. 아직 매달리지 마세요.';
   $('run-audio-status').textContent = '소리 재생 확인 중';
+  if (silent) { bgReady = false; bgEl.pause(); r.silent = true; }
+  const triedMedia = bgReady;
   try {
     if (bgReady) {
       if (seek) bgEl.currentTime = r.elapsed;
@@ -343,7 +390,7 @@ async function resumeWorkout(seek = false) {
     r.preparing = false;
     r.paused = false;
     r.startedAt ??= Date.now();
-    liveMuted = r.audio;
+    liveMuted = r.audio || !!r.silent;
     const elapsed = r.audio ? bgEl.currentTime : r.elapsed;
     enterStep(r.i, (r.audio ? r.offs[r.i] : performance.now() / 1000 - elapsed + r.offs[r.i]) * 1000);
     r.lastMedia = bgEl.currentTime;
@@ -352,7 +399,7 @@ async function resumeWorkout(seek = false) {
     document.body.classList.remove('paused');
     $('audio-modal').hidden = true;
     $('resume-modal').hidden = true;
-    $('run-audio-status').textContent = r.audio ? '소리와 화면이 함께 진행돼요' : '실시간 소리 · 화면을 켜 두세요';
+    $('run-audio-status').textContent = r.silent ? '무음 운동 · 화면을 켜 두고 숫자를 확인하세요' : r.audio ? '소리와 화면이 함께 진행돼요' : '실시간 소리 · 화면을 켜 두세요';
     tick();
     if (run === r) loop();
   } catch (err) {
@@ -366,16 +413,21 @@ async function resumeWorkout(seek = false) {
     bgEl.pause();
     $('audio-modal').hidden = false;
     audioPrepared('소리가 시작되지 않았어요. 화면을 켜 두고 실시간 소리로 다시 시작해주세요. 계속 무음이면 Safari 새 탭에서 열어주세요.');
+    if (!triedMedia) {
+      $('audio-message').textContent = '실시간 소리도 켜지 못했어요. 무음으로 진행하려면 아래 버튼을 선택하세요. 화면을 계속 확인해야 합니다.';
+      $('btn-audio-start').textContent = '소리 다시 시도';
+      $('btn-audio-silent').hidden = false;
+    }
   } finally { if (run === r && r.operation === operation) r.resuming = false; }
 }
 
-function stopBgAudio(completed) {
+function stopBgAudio(completed, natural) {
   clearSounds();
   // 끝까지 했으면 완료 멜로디가 녹음 끝에 들어 있으니 잠깐 더 재생
-  if (run.audio && completed) {
+  if (run.audio && completed && natural && bgEl.currentTime >= totalSec(run.steps)) {
     const source = bgEl.src;
     setTimeout(() => { if (!run && bgEl.src === source) bgEl.pause(); }, 1500);
-  } else { bgEl.pause(); liveMuted = false; if (completed) SFX.done(0, ctx); }
+  } else { bgEl.pause(); liveMuted = false; if (completed && !run.silent && ctx?.state === 'running') SFX.done(0, ctx); }
   liveMuted = false;
   bgReady = false;
 }
@@ -469,6 +521,7 @@ function saveDoneExtras() {
 
 $('btn-start').addEventListener('click', start);
 $('btn-audio-start').addEventListener('click', () => resumeWorkout());
+$('btn-audio-silent').addEventListener('click', () => resumeWorkout(false, true));
 $('btn-audio-cancel').addEventListener('click', () => { if (run) finish(false); });
 $('btn-audio-recover').addEventListener('click', async () => {
   if (!run || run.preparing || run.resuming) return;
@@ -479,6 +532,7 @@ $('btn-audio-recover').addEventListener('click', async () => {
     await unlockAudio(true);
     if (run !== r || !r.paused || generation !== soundGeneration) return;
     liveMuted = false;
+    r.silent = false;
     SFX.beep(0);
     $('run-audio-status').textContent = '소리를 확인한 뒤 계속을 눌러주세요. 안 들리면 무음 모드 해제 또는 Safari 새 탭에서 열어주세요.';
   } catch { $('run-audio-status').textContent = '소리를 켜지 못했어요. 앱을 완전히 닫거나 Safari 새 탭에서 열어주세요.'; }
