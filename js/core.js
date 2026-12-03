@@ -148,25 +148,55 @@ const totalSec = steps => steps.reduce((a, s) => a + s.dur, 0);
 
 /* ================= 소리 ================= */
 let ctx = null;
-function unlockAudio() {
-  if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iOS 무음 스위치 무시
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (ctx.state === 'suspended') ctx.resume();
+function audioTimeout(promise, ms = 5000) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('오디오 응답 시간 초과')), ms);
+  })]).finally(() => clearTimeout(timer));
+}
+function unlockAudio(reset = false) {
+  try {
+    if (navigator.audioSession) {
+      if (reset) navigator.audioSession.type = 'ambient';
+      navigator.audioSession.type = 'playback';
+    }
+  } catch (err) { console.warn('오디오 세션 설정', err); }
+  try {
+    if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch (err) { return Promise.reject(err); }
+  const resumed = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
   // iOS 음성 잠금 해제용 무음 발화
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
     speechSynthesis.speak(u);
   }
+  return audioTimeout(resumed).then(() => {
+    if (ctx.state !== 'running') throw new Error('오디오를 다시 켜주세요');
+  });
 }
 
 // c: 소리를 낼 오디오 컨텍스트. 기본은 실시간(ctx), 화면 꺼짐용 녹음 때는 OfflineAudioContext
 // liveMuted: 녹음된 운동 오디오가 재생 중이면 실시간 비프는 끈다(두 번 울리지 않게)
 let liveMuted = false;
+const activeTones = new Set();
+let soundGeneration = 0;
+function clearSounds() {
+  soundGeneration++;
+  previewTimers.forEach(clearTimeout);
+  previewTimers = [];
+  for (const osc of activeTones) osc.stop();
+  activeTones.clear();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
 function tone(freq, start, dur, vol = 0.5, type = 'sine', c = ctx) {
   if (!c || (c === ctx && liveMuted)) return;
   const t = (c === ctx ? c.currentTime : 0) + start;
   const osc = c.createOscillator();
+  if (c === ctx) {
+    activeTones.add(osc);
+    osc.onended = () => activeTones.delete(osc);
+  }
   const filter = c.createBiquadFilter(); // 사각파의 거친 고음만 살짝 깎아 전자 타이머 느낌
   const gain = c.createGain();
   osc.type = type;
@@ -228,9 +258,13 @@ function countdown(n) {
 
 // 설정 화면 "들어보기": 카운트다운 → 종료음 → 시작음
 let previewTimers = [];
-function preview() {
-  unlockAudio();
-  previewTimers.forEach(clearTimeout);
+async function preview() {
+  clearSounds();
+  const generation = soundGeneration;
+  try { await unlockAudio(true); }
+  catch { $('sound-status').textContent = '소리를 켜지 못했어요. 무음 모드를 해제하거나 Safari 새 탭에서 다시 열어주세요.'; return; }
+  if (generation !== soundGeneration) return;
+  $('sound-status').textContent = '소리가 들리는지 확인해주세요. 안 들리면 무음 모드·출력 장치를 확인해주세요.';
   const { cd } = settings;
   previewTimers = [];
   for (let n = cd; n >= 1; n--) previewTimers.push(setTimeout(() => countdown(n), (cd - n) * 1000));
